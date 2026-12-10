@@ -51,35 +51,24 @@ function CommitteesPage() {
   });
 
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
-  const nodes = useQuery({ queryKey: ["org_nodes"], queryFn: api.orgNodes.list });
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects.list });
   const reports = useQuery({ queryKey: ["reports"], queryFn: listReports });
 
   const committees = useMemo(() => {
-    const fromNodes = (nodes.data ?? [])
-      .map((n) => {
-        const label = (n.title || n.department || "").trim();
-        const keys = [n.title, n.department, n.person].map((s) => (s || "").trim()).filter(Boolean);
-        return { id: n.id, label, person: (n.person || "").trim(), notes: n.notes || "", keys };
-      })
-      .filter((n) => n.label);
-    if (fromNodes.length) return fromNodes;
-    const seen = new Map<string, { id: string; label: string; person: string; notes: string; keys: string[] }>();
+    const seen = new Map<string, { id: string; label: string }>();
     for (const e of employees.data ?? []) {
-      const name = (e.org_unit || e.department || "").trim();
+      const name = (e.org_unit || e.department || "").trim().replace(/\s+/g, " ");
       if (!name || seen.has(name)) continue;
-      seen.set(name, { id: `unit:${name}`, label: name, person: "", notes: "", keys: [name] });
+      seen.set(name, { id: name, label: name });
     }
-    return [...seen.values()];
-  }, [nodes.data, employees.data]);
+    return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label, "ar"));
+  }, [employees.data]);
 
-  const visibleCommittees = committees.filter((c) => {
-    if (isLeadership || !myUnit) return true;
-    return c.keys.some((key) => key === myUnit || key.includes(myUnit) || myUnit.includes(key));
-  });
+  const visibleCommittees = committees.filter((c) => isLeadership || !myUnit || c.label === myUnit);
   const current = visibleCommittees.find((c) => c.id === picked) ?? visibleCommittees[0];
   const active = current?.label ?? "";
+  const financeUnit = /مالي|لوجست/.test(active.replace(/\s/g, ""));
   const fund = useQuery({
     queryKey: ["fund_entries", active],
     queryFn: async () => {
@@ -91,13 +80,11 @@ function CommitteesPage() {
       if (error) throw new Error(error.message);
       return (data ?? []) as FundRow[];
     },
-    enabled: !!active,
+    enabled: financeUnit,
   });
   const people = (employees.data ?? []).filter((e) => {
-    if (!current) return false;
-    const unit = (e.org_unit || e.department || "").trim();
-    const name = e.full_name.trim();
-    return current.keys.some((key) => key === unit || key === name || (unit && (key.includes(unit) || unit.includes(key))));
+    const unit = (e.org_unit || e.department || "").trim().replace(/\s+/g, " ");
+    return !!active && unit === active;
   });
   const peopleIds = new Set(people.map((e) => e.id));
   const unitTasks = (tasks.data ?? []).filter(
@@ -116,7 +103,7 @@ function CommitteesPage() {
 
   const addFund = useMutation({
     mutationFn: async () => {
-      if (!active) throw new Error("اختر اللجنة");
+      if (!financeUnit) throw new Error("الصندوق خاص بقسم اللوجستي والمالي");
       const { error } = await supabase.from("fund_entries").insert({
         org_unit: active,
         direction: form.direction,
@@ -142,7 +129,7 @@ function CommitteesPage() {
         <div>
           <h1 className="text-3xl font-extrabold">لجان العمل</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            مهام اللجنة وتقاريرها وصندوقها، مربوطة بأعضاء القسم.
+            الأقسام بأسماء قائمة الزملاء. الصندوق يظهر لقسم اللوجستي والمالي فقط.
           </p>
         </div>
       </header>
@@ -167,24 +154,15 @@ function CommitteesPage() {
         </div>
       ) : (
         <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-          لا توجد لجان بعد. أضف وحدات الهيكل التنظيمي، أو اكتب اسم القسم في بطاقة الزميل.
+          لا توجد أقسام بعد. اكتب اسم القسم في بطاقة الزميل، مثل: اللوجستي والمالي.
         </p>
       )}
 
-      {current?.person ? (
-        <p className="text-sm">
-          المسؤول في الهيكل: <span className="font-extrabold">{current.person}</span>
-          {people.some((p) => p.full_name.trim() === current.person)
-            ? " — مربوط بحساب زميل"
-            : " — لم يُطابق اسماً في الزملاء بعد"}
-        </p>
-      ) : null}
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className={`grid gap-3 sm:grid-cols-2 ${financeUnit ? "xl:grid-cols-4" : ""}`}>
         <Card label="الأعضاء" value={String(people.length)} />
         <Card label="مهام منجزة / مسندة" value={`${done} / ${unitTasks.length}`} />
-        <Card label="رصيد الصندوق" value={String(cashIn - cashOut)} />
-        <Card label="لوجستيات متوفرة" value={String(logistics)} />
+        {financeUnit && <Card label="رصيد الصندوق" value={String(cashIn - cashOut)} />}
+        {financeUnit && <Card label="لوجستيات متوفرة" value={String(logistics)} />}
       </div>
 
       <section className="panel p-4">
@@ -232,7 +210,7 @@ function CommitteesPage() {
         </ul>
       </section>
 
-      <section className="panel space-y-3 p-4">
+      {financeUnit && <section className="panel space-y-3 p-4">
         <h2 className="font-extrabold">الصندوق واللوجستيات</h2>
         <p className="text-xs text-muted-foreground">وارد {cashIn} · صادر {cashOut}</p>
         {canManageTasks && (
@@ -282,7 +260,7 @@ function CommitteesPage() {
             </li>
           ))}
         </ul>
-      </section>
+      </section>}
     </div>
   );
 }

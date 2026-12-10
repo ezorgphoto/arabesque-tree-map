@@ -380,12 +380,20 @@ function EmployeesPage() {
               />
             </div>
             <div>
-              <Label>القسم (للزملاء والصلاحيات)</Label>
+              <Label>القسم (نفس الاسم يظهر في اللجان)</Label>
               <Input
+                list="colleague-units"
                 value={form.org_unit ?? form.department ?? ""}
                 onChange={(e) => setForm({ ...form, org_unit: e.target.value, department: e.target.value })}
-                placeholder="مثال: الاعلام أو الاغاثي"
+                placeholder="اللوجستي والمالي"
               />
+              <datalist id="colleague-units">
+                {[...new Set((employees.data ?? []).map((row) => (row.org_unit || row.department || "").trim()).filter(Boolean))].map(
+                  (name) => (
+                    <option key={name} value={name} />
+                  ),
+                )}
+              </datalist>
             </div>
             <div>
               <Label>البريد الإلكتروني (لحساب الدخول)</Label>
