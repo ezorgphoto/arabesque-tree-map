@@ -160,10 +160,48 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   errorComponent: ErrorComponent,
 });
 
+const BOOT = `
+(function () {
+  if (!self.$_TSR) {
+    self.$_TSR = {
+      h: function () { this.hydrated = true; },
+      e: function () { this.streamEnded = true; },
+      c: function () {},
+      p: function (fn) { this.buffer.push(fn); },
+      buffer: [],
+      router: { manifest: { routes: {} }, matches: [] }
+    };
+  }
+  function show(msg) {
+    setTimeout(function () {
+      var text = (document.body && document.body.innerText || "").trim();
+      if (text.length > 1) return;
+      var box = document.getElementById("boot-error");
+      if (!box) {
+        box = document.createElement("pre");
+        box.id = "boot-error";
+        box.setAttribute("dir", "rtl");
+        box.style.cssText = "position:fixed;inset:12px;z-index:2147483647;margin:0;padding:16px;overflow:auto;background:#fff;color:#111;border:1px solid #ccc;border-radius:12px;font:14px/1.6 Tahoma,sans-serif;white-space:pre-wrap";
+        (document.body || document.documentElement).appendChild(box);
+      }
+      box.textContent = msg;
+    }, 0);
+  }
+  addEventListener("error", function (e) {
+    show((e && e.message) || "تعذّر تشغيل الصفحة");
+  });
+  addEventListener("unhandledrejection", function (e) {
+    var r = e.reason;
+    show((r && (r.message || String(r))) || "تعذّر تشغيل الصفحة");
+  });
+})();
+`;
+
 function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="ar" dir="rtl" className="h-full">
       <head>
+        <script dangerouslySetInnerHTML={{ __html: BOOT }} />
         <HeadContent />
       </head>
       <body className="h-full">
