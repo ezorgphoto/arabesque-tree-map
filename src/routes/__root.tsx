@@ -162,16 +162,24 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 const BOOT = `
 (function () {
-  if (!self.$_TSR) {
-    self.$_TSR = {
-      h: function () { this.hydrated = true; },
-      e: function () { this.streamEnded = true; },
-      c: function () {},
-      p: function (fn) { this.buffer.push(fn); },
-      buffer: [],
-      router: { manifest: { routes: {} }, matches: [] }
-    };
-  }
+  var stub = {
+    h: function () { this.hydrated = true; },
+    e: function () { this.streamEnded = true; },
+    c: function () {},
+    p: function (fn) { this.buffer.push(fn); },
+    buffer: [],
+    router: { manifest: { routes: {} }, matches: [] }
+  };
+  self.__TSR_STUB = stub;
+  if (!self.$_TSR) self.$_TSR = stub;
+  try { sessionStorage.setItem("bootlog", "head"); } catch (e) {}
+  var log = console.error;
+  console.error = function () {
+    try {
+      sessionStorage.setItem("bootlog", (sessionStorage.getItem("bootlog") || "") + " | CON " + Array.prototype.join.call(arguments, " ").slice(0, 700));
+    } catch (e) {}
+    return log.apply(this, arguments);
+  };
   function show(msg) {
     setTimeout(function () {
       var text = (document.body && document.body.innerText || "").trim();
@@ -207,6 +215,11 @@ function RootShell({ children }: { children: ReactNode }) {
       <body className="h-full">
         {children}
         <Scripts />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `if(!self.$_TSR)self.$_TSR=self.__TSR_STUB;try{sessionStorage.setItem("bootlog",(sessionStorage.getItem("bootlog")||"")+" | tail "+(self.$_TSR?"yes":"no"))}catch(e){}`,
+          }}
+        />
       </body>
     </html>
   );
