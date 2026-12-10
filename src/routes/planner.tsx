@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CalendarClock, ChevronLeft, ChevronRight, FolderKanban, Plus, Trash2 } from "lucide-react";
 
@@ -71,12 +71,21 @@ const VIEW_LABELS: { key: PlannerView; label: string }[] = [
   { key: "year", label: "سنة" },
 ];
 
-const emptyBlock = (day: number, hour: number): Partial<ScheduleBlock> => ({
+const isoDate = (d: Date) =>
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+const dateOnly = (value?: string | null) => (value ? value.slice(0, 10) : "");
+
+type BlockForm = Partial<ScheduleBlock> & { repeats_weekly?: boolean };
+
+const emptyBlock = (day: number, hour: number, eventDate: string | null = null): BlockForm => ({
   title: "",
   description: "",
   day_of_week: day,
   start_time: `${pad(hour)}:00`,
   end_time: `${pad(Math.min(hour + 1, 23))}:00`,
+  event_date: eventDate,
+  repeats_weekly: !eventDate,
 });
 
 const palette = [
@@ -113,9 +122,18 @@ function PlannerPage() {
   const { profile, isLeadership, isSupervisor, canManageTasks } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState<Partial<ScheduleBlock>>(emptyBlock(0, 8));
-  const [view, setView] = useState<PlannerView>("week");
-  const [cursor, setCursor] = useState<Date>(() => new Date());
+  const [form, setForm] = useState<BlockForm>(emptyBlock(0, 8));
+  const [view, setView] = useState<PlannerView>(() => {
+    if (typeof window === "undefined") return "week";
+    const saved = window.sessionStorage.getItem("planner-view");
+    return saved === "month" || saved === "year" || saved === "week" ? saved : "week";
+  });
+  const [cursor, setCursor] = useState<Date>(() => {
+    if (typeof window === "undefined") return new Date();
+    const saved = window.sessionStorage.getItem("planner-cursor");
+    const parsed = saved ? new Date(saved) : new Date();
+    return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  });
   const [projectOpen, setProjectOpen] = useState(false);
   const [projectForm, setProjectForm] = useState<Partial<Project>>(emptyProject);
 
@@ -163,10 +181,17 @@ function PlannerPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  useEffect(() => {
+    window.sessionStorage.setItem("planner-view", view);
+    window.sessionStorage.setItem("planner-cursor", cursor.toISOString());
+  }, [view, cursor]);
+
   const save = useMutation({
-    mutationFn: async (payload: Partial<ScheduleBlock>) => {
-      const { id, created_at, ...rest } = payload;
-      return id ? scheduleApi.update(id, rest) : scheduleApi.create(rest);
+    mutationFn: async (payload: BlockForm) => {
+      const { id, created_at, repeats_weekly, ...rest } = payload;
+      const eventDate = repeats_weekly ? null : dateOnly(rest.event_date) || null;
+      const row = { ...rest, event_date: eventDate };
+      return id ? scheduleApi.update(id, row) : scheduleApi.create(row);
     },
     onSuccess: () => {
       invalidate();
@@ -188,29 +213,31 @@ function PlannerPage() {
 
   const all = blocks.data ?? [];
 
-  const openSlot = (day: number, hour: number) => {
+  const openSlot = (day: number, hour: number, eventDate: string | null = null) => {
     if (!canManageTasks) return;
-    setForm(emptyBlock(day, hour));
+    setForm(emptyBlock(day, hour, eventDate));
     setOpen(true);
   };
 
   const openEdit = (b: ScheduleBlock) => {
-    setForm({ ...b, start_time: hhmm(b.start_time), end_time: hhmm(b.end_time) });
+    setForm({
+      ...b,
+      start_time: hhmm(b.start_time),
+      end_time: hhmm(b.end_time),
+      event_date: dateOnly(b.event_date) || null,
+      repeats_weekly: !b.event_date,
+    });
     setOpen(true);
   };
 
-  const blocksByWeekday = useMemo(() => {
-    const map: Record<number, ScheduleBlock[]> = {};
-    for (const d of DAYS) map[d.key] = [];
-    for (const b of all) (map[b.day_of_week] ??= []).push(b);
-    for (const k of Object.keys(map)) {
-      map[Number(k)]!.sort((a, b) => hhmm(a.start_time).localeCompare(hhmm(b.start_time)));
-    }
-    return map;
-  }, [all]);
+  const weeklyBlocks = useMemo(() => all.filter((b) => !b.event_date), [all]);
+  const datedBlocks = useMemo(
+    () => all.filter((b) => Boolean(dateOnly(b.event_date))),
+    [all],
+  );
 
   const blockAt = (day: number, hour: number) =>
-    all.find((b) => {
+    weeklyBlocks.find((b) => {
       if (b.day_of_week !== day) return false;
       const start = Number(hhmm(b.start_time).slice(0, 2));
       const end = Number(hhmm(b.end_time).slice(0, 2));
@@ -323,10 +350,10 @@ function PlannerPage() {
 
           <section className="panel p-4">
             <h2 className="flex items-center gap-2 text-lg font-bold">
-              <CalendarClock className="size-4 text-primary" /> مواعيد الأسبوع ({all.length})
+              <CalendarClock className="size-4 text-primary" /> المواعيد الأسبوعية المتكررة ({weeklyBlocks.length})
             </h2>
             <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {all.map((b) => (
+              {weeklyBlocks.map((b) => (
                 <article key={b.id} className="rounded-xl border bg-background p-3">
                   <div className="flex items-start justify-between gap-2">
                     <p className="font-semibold leading-snug">{b.title}</p>
@@ -353,8 +380,8 @@ function PlannerPage() {
                   )}
                 </article>
               ))}
-              {!all.length && (
-                <p className="text-sm text-muted-foreground">لا توجد مواعيد محفوظة بعد.</p>
+              {!weeklyBlocks.length && (
+                <p className="text-sm text-muted-foreground">لا توجد مواعيد أسبوعية متكررة.</p>
               )}
             </div>
           </section>
@@ -365,16 +392,16 @@ function PlannerPage() {
         <MonthView
           cursor={cursor}
           setCursor={setCursor}
-          blocksByWeekday={blocksByWeekday}
+          blocks={datedBlocks}
           onEdit={openEdit}
-          onNew={(weekday) => openSlot(weekday, 9)}
+          onNew={(date) => openSlot(date.getDay(), 9, isoDate(date))}
         />
       )}
 
       {view === "year" && (
         <YearView
           year={cursor.getFullYear()}
-          blocksByWeekday={blocksByWeekday}
+          blocks={datedBlocks}
           setYear={(y) => setCursor(new Date(y, cursor.getMonth(), 1))}
           openMonth={(m) => {
             setCursor(new Date(cursor.getFullYear(), m, 1));
@@ -465,6 +492,45 @@ function PlannerPage() {
               />
             </div>
             <div className="grid gap-4 sm:grid-cols-3">
+              <div className="sm:col-span-3 flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+                <div>
+                  <p className="text-sm font-bold">يتكرر كل أسبوع</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    أوقف التكرار ليظهر الموعد في تاريخ واحد فقط داخل الشهر والسنة.
+                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={Boolean(form.repeats_weekly)}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      repeats_weekly: e.target.checked,
+                      event_date: e.target.checked ? null : form.event_date || isoDate(cursor),
+                    })
+                  }
+                />
+              </div>
+              {!form.repeats_weekly && (
+                <div className="sm:col-span-3">
+                  <Label htmlFor="block-date">التاريخ</Label>
+                  <Input
+                    id="block-date"
+                    type="date"
+                    value={dateOnly(form.event_date) || isoDate(cursor)}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      const picked = value ? new Date(`${value}T12:00:00`) : cursor;
+                      setForm({
+                        ...form,
+                        event_date: value,
+                        day_of_week: Number.isNaN(picked.getTime()) ? form.day_of_week : picked.getDay(),
+                      });
+                    }}
+                  />
+                </div>
+              )}
               <div>
                 <Label>اليوم</Label>
                 <Select
@@ -631,27 +697,29 @@ function PlannerPage() {
   );
 }
 
+function blocksOnDate(blocks: ScheduleBlock[], date: Date) {
+  const key = isoDate(date);
+  return blocks.filter((b) => dateOnly(b.event_date) === key);
+}
+
 function MonthView({
   cursor,
   setCursor,
-  blocksByWeekday,
+  blocks,
   onEdit,
   onNew,
 }: {
   cursor: Date;
   setCursor: (d: Date) => void;
-  blocksByWeekday: Record<number, ScheduleBlock[]>;
+  blocks: ScheduleBlock[];
   onEdit: (b: ScheduleBlock) => void;
-  onNew: (weekday: number) => void;
+  onNew: (date: Date) => void;
 }) {
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
   const cells = monthMatrix(year, month);
   const today = new Date();
-  const monthCount = cells.reduce(
-    (acc, d) => acc + (d ? (blocksByWeekday[d.getDay()]?.length ?? 0) : 0),
-    0,
-  );
+  const monthCount = cells.reduce((acc, d) => acc + (d ? blocksOnDate(blocks, d).length : 0), 0);
 
   return (
     <div className="panel p-4">
@@ -693,7 +761,7 @@ function MonthView({
         ))}
         {cells.map((date, i) => {
           if (!date) return <div key={i} className="min-h-24 rounded-md bg-muted/20" />;
-          const dayBlocks = blocksByWeekday[date.getDay()] ?? [];
+          const dayBlocks = blocksOnDate(blocks, date);
           const isToday = sameDay(date, today);
           return (
             <div
@@ -712,7 +780,7 @@ function MonthView({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onNew(date.getDay())}
+                  onClick={() => onNew(date)}
                   aria-label="إضافة موعد"
                   className="text-muted-foreground/50 transition-colors hover:text-primary"
                 >
@@ -749,16 +817,15 @@ function MonthView({
 
 function YearView({
   year,
-  blocksByWeekday,
+  blocks,
   setYear,
   openMonth,
 }: {
   year: number;
-  blocksByWeekday: Record<number, ScheduleBlock[]>;
+  blocks: ScheduleBlock[];
   setYear: (y: number) => void;
   openMonth: (month: number) => void;
 }) {
-  const hasWeekday = (wd: number) => (blocksByWeekday[wd]?.length ?? 0) > 0;
 
   return (
     <div className="panel p-4">
@@ -790,10 +857,7 @@ function YearView({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: 12 }).map((_, m) => {
           const cells = monthMatrix(year, m);
-          const count = cells.reduce(
-            (acc, d) => acc + (d ? (blocksByWeekday[d.getDay()]?.length ?? 0) : 0),
-            0,
-          );
+          const count = cells.reduce((acc, d) => acc + (d ? blocksOnDate(blocks, d).length : 0), 0);
           return (
             <button
               key={m}
@@ -823,7 +887,7 @@ function YearView({
                     <span
                       key={i}
                       className={`flex aspect-square items-center justify-center rounded text-[9px] ${
-                        hasWeekday(date.getDay())
+                        blocksOnDate(blocks, date).length > 0
                           ? "bg-primary/15 font-bold text-primary"
                           : "text-muted-foreground/60"
                       }`}

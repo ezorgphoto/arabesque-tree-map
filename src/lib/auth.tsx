@@ -93,10 +93,11 @@ async function loadProfile(user: User): Promise<AuthProfile | null> {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const cached = readCachedProfile();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cached);
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<AuthProfile | null>(cached);
   const userIdRef = useRef<string | null>(cached?.user_id ?? null);
+  const profileIdRef = useRef<string | null>(cached?.id ?? null);
 
   const refresh = async () => {
     const { data } = await supabase.auth.getSession();
@@ -136,9 +137,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (data.session?.user) {
           const next = await loadProfile(data.session.user);
           if (!mounted) return;
+          profileIdRef.current = next?.id ?? null;
           setProfile(next);
           writeCachedProfile(next);
         } else {
+          profileIdRef.current = null;
           setProfile(null);
           writeCachedProfile(null);
         }
@@ -154,6 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (event === "SIGNED_OUT") {
         rememberAccessToken(null);
         userIdRef.current = null;
+        profileIdRef.current = null;
         setSession(null);
         setProfile(null);
         writeCachedProfile(null);
@@ -163,9 +167,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!next) return;
       keepSession(next);
       if (event === "SIGNED_IN" && next.user) {
+        if (userIdRef.current === next.user.id && profileIdRef.current) {
+          setLoading(false);
+          return;
+        }
         setLoading(true);
         void loadProfile(next.user).then((row) => {
           if (!mounted) return;
+          profileIdRef.current = row?.id ?? null;
           setProfile(row);
           writeCachedProfile(row);
           setLoading(false);
@@ -198,6 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await supabase.auth.signOut();
         rememberAccessToken(null);
         writeCachedProfile(null);
+        profileIdRef.current = null;
         setProfile(null);
         setSession(null);
       },

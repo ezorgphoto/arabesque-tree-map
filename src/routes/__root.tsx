@@ -9,8 +9,7 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, useRef, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import {
   LayoutDashboard,
   Network,
@@ -176,35 +175,20 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
-function AuthQuerySync() {
-  const { profile, session, loading } = useAuth();
-  const qc = useQueryClient();
-  const synced = useRef(false);
-  useEffect(() => {
-    // Invalidate once per session+profile pair to avoid refetch flicker loops
-    if (!loading && session && profile?.id && !synced.current) {
-      synced.current = true;
-      void qc.invalidateQueries({
-        predicate: (q) => {
-          const key = String(q.queryKey[0] ?? "");
-          return ["employees", "tasks", "projects", "reports", "evaluations", "notes", "branches"].includes(
-            key,
-          );
-        },
-      });
-    }
-    if (!session) synced.current = false;
-  }, [loading, session, profile?.id, qc]);
-  return null;
-}
-
 function Shell() {
   const { profile, role, signOut } = useAuth();
   const items = NAV.filter((item) => role && item.roles.includes(role));
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const mainRef = useRef<HTMLElement>(null);
+  const scrollByPath = useRef<Record<string, number>>({});
+
+  useLayoutEffect(() => {
+    const el = mainRef.current;
+    if (el) el.scrollTop = scrollByPath.current[pathname] ?? 0;
+  }, [pathname]);
 
   return (
     <div className="flex h-svh overflow-hidden bg-background">
-      <AuthQuerySync />
       <aside className="hidden h-full w-[15.25rem] shrink-0 flex-col bg-sidebar text-sidebar-foreground md:flex">
         <div className="flex items-center gap-3 px-4 py-5">
           <div className="flex size-9 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
@@ -289,7 +273,13 @@ function Shell() {
             </Link>
           ))}
         </nav>
-        <main className="no-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
+        <main
+          ref={mainRef}
+          onScroll={(e) => {
+            scrollByPath.current[pathname] = e.currentTarget.scrollTop;
+          }}
+          className="no-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6"
+        >
           <Outlet />
         </main>
       </div>

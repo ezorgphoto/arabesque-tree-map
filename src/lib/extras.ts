@@ -8,6 +8,8 @@ export type ScheduleBlock = {
   end_time: string;
   description: string;
   created_at: string;
+  /** تاريخ محدد. فارغ = يتكرر كل أسبوع في day_of_week */
+  event_date?: string | null;
 };
 
 export type AppNotification = {
