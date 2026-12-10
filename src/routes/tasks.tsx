@@ -99,42 +99,64 @@ function TasksPage() {
     [employees.data],
   );
 
-  const myUnit = (profile?.org_unit || profile?.department || "").trim();
+  const unitName = (value?: string | null) => (value || "").trim().replace(/\s+/g, " ");
+  const me = profile?.id ? empById.get(profile.id) : undefined;
+  const myUnit = unitName(me?.org_unit || me?.department || profile?.org_unit || profile?.department);
 
   const orgUnits = useMemo(() => {
     const set = new Set<string>();
     for (const e of employees.data ?? []) {
-      const u = (e.org_unit || e.department || "").trim();
+      const u = unitName(e.org_unit || e.department);
       if (u) set.add(u);
     }
     return [...set].sort((a, b) => a.localeCompare(b, "ar"));
   }, [employees.data]);
 
-  const resolveUnit = (t: Task) => {
-    const emp = (t.assignee_id && empById.get(t.assignee_id)) || empByName.get((t.assignee || "").trim());
-    return (emp?.org_unit || emp?.department || "").trim();
-  };
-
   const all = useMemo(() => {
+    const involved = (t: Task) => {
+      const ids = new Set<string>();
+      if (t.assignee_id) ids.add(t.assignee_id);
+      for (const link of links.data ?? []) {
+        if (link.task_id === t.id) ids.add(link.employee_id);
+      }
+      const named = empByName.get((t.assignee || "").trim());
+      if (named) ids.add(named.id);
+      return ids;
+    };
+    const unitsOf = (t: Task) => {
+      const units = new Set<string>();
+      for (const id of involved(t)) {
+        const emp = empById.get(id);
+        const unit = unitName(emp?.org_unit || emp?.department);
+        if (unit) units.add(unit);
+      }
+      return units;
+    };
+
     let list = tasks.data ?? [];
     if (scope === "mine") {
+      const myName = (profile?.full_name || "").trim();
       list = list.filter(
         (t) =>
-          t.assignee_id === profile?.id ||
-          (t.assignee && profile?.full_name && t.assignee === profile.full_name),
+          (profile?.id && involved(t).has(profile.id)) ||
+          (myName && (t.assignee || "").trim() === myName),
       );
-    } else if (scope === "dept" && myUnit) {
-      list = list.filter((t) => resolveUnit(t) === myUnit);
+    } else if (scope === "dept") {
+      list = myUnit ? list.filter((t) => unitsOf(t).has(myUnit)) : [];
     }
     if (personFilter !== "all") {
-      list = list.filter((t) => t.assignee_id === personFilter || t.assignee === personFilter);
+      const person = empById.get(personFilter);
+      list = list.filter(
+        (t) =>
+          involved(t).has(personFilter) ||
+          (person && (t.assignee || "").trim() === person.full_name.trim()),
+      );
     }
     if (unitFilter !== "all") {
-      list = list.filter((t) => resolveUnit(t) === unitFilter);
+      list = list.filter((t) => unitsOf(t).has(unitFilter));
     }
     return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveUnit depends on emp maps
-  }, [tasks.data, scope, personFilter, unitFilter, profile, myUnit, empById, empByName]);
+  }, [tasks.data, links.data, scope, personFilter, unitFilter, profile, myUnit, empById, empByName]);
 
   const suggestions = useMemo(() => {
     if (!canManageTasks) return [];
@@ -237,7 +259,13 @@ function TasksPage() {
 
       {canManageTasks && (
         <div className="flex flex-wrap gap-2 rounded-xl border bg-card p-3">
-          <Select value={scope} onValueChange={(v) => setScope(v as ScopeFilter)}>
+          <Select
+            value={scope}
+            onValueChange={(v) => {
+              setScope(v as ScopeFilter);
+              if (v !== "all") setUnitFilter("all");
+            }}
+          >
             <SelectTrigger className="w-44">
               <SelectValue />
             </SelectTrigger>
@@ -248,7 +276,13 @@ function TasksPage() {
             </SelectContent>
           </Select>
           {isLeadership && (
-            <Select value={unitFilter} onValueChange={setUnitFilter}>
+            <Select
+              value={unitFilter}
+              onValueChange={(v) => {
+                setUnitFilter(v);
+                if (v !== "all") setScope("all");
+              }}
+            >
               <SelectTrigger className="w-44">
                 <SelectValue placeholder="القسم" />
               </SelectTrigger>
@@ -275,6 +309,11 @@ function TasksPage() {
               ))}
             </SelectContent>
           </Select>
+          {scope === "dept" && (
+            <span className="self-center text-xs text-muted-foreground">
+              {myUnit ? `قسمك في الزملاء: ${myUnit}` : "عيّن القسم في بطاقتك ضمن الزملاء حتى يعمل هذا الفلتر"}
+            </span>
+          )}
           <Badge variant="secondary" className="self-center">
             {all.length} مهمة ظاهرة
           </Badge>
