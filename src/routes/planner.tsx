@@ -99,6 +99,8 @@ const palette = [
 
 const colorFor = (title: string) => palette[title.length % palette.length];
 
+let purgedOldSchedule = false;
+
 const monthLabel = (year: number, month: number) =>
   new Intl.DateTimeFormat("ar", { month: "long", year: "numeric" }).format(new Date(year, month, 1));
 
@@ -154,6 +156,23 @@ function PlannerPage() {
     enabled: !!profile && (isLeadership || isSupervisor),
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["weekly_schedule"] });
+
+  useEffect(() => {
+    if (!isLeadership || !blocks.isSuccess || purgedOldSchedule) return;
+    const today = isoDate(new Date());
+    const old = (blocks.data ?? []).filter((b) => {
+      const day = dateOnly(b.event_date);
+      return !day || day < today;
+    });
+    purgedOldSchedule = true;
+    if (!old.length) return;
+    void Promise.all(old.map((b) => scheduleApi.remove(b.id)))
+      .then(() => {
+        invalidate();
+        toast.success(`حُذفت ${old.length} من المواعيد القديمة`);
+      })
+      .catch((e: Error) => toast.error(e.message));
+  }, [isLeadership, blocks.isSuccess, blocks.data]);
   const roots = useMemo(() => (projects.data ?? []).filter((p) => !p.parent_id), [projects.data]);
   const canDeleteProject = (p: Project) =>
     isLeadership || p.created_by === profile?.id || p.manager_id === profile?.id;
@@ -792,7 +811,61 @@ function MonthView({
         </Button>
       </div>
 
-      <div className="grid grid-cols-7 gap-1">
+      <div className="mb-3 grid grid-cols-7 gap-1 md:hidden">
+        {DAYS.map((d) => (
+          <div key={d.key} className="text-center text-[10px] font-bold text-muted-foreground">
+            {d.label.slice(0, 3)}
+          </div>
+        ))}
+        {cells.map((date, i) => {
+          if (!date) return <div key={i} />;
+          const count = blocksOnDate(blocks, date).length;
+          const isToday = sameDay(date, today);
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => {
+                if (!count) onNew(date);
+              }}
+              className={`flex h-9 flex-col items-center justify-center rounded-md border text-xs font-bold ${
+                isToday ? "border-primary bg-primary/10 text-primary" : "border-border"
+              }`}
+            >
+              {date.getDate()}
+              {count > 0 && <span className="mt-0.5 size-1.5 rounded-full bg-primary" />}
+            </button>
+          );
+        })}
+      </div>
+      <ul className="space-y-2 md:hidden">
+        {cells
+          .filter((date): date is Date => Boolean(date))
+          .flatMap((date) => blocksOnDate(blocks, date).map((b) => ({ date, b })))
+          .map(({ date, b }) => (
+            <li key={b.id}>
+              <button
+                type="button"
+                onClick={() => onEdit(b)}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border bg-card px-3 py-2 text-right"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-extrabold">{b.title}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {date.getDate()} {monthLabel(year, month).split(" ")[0]} · {hhmm(b.start_time)} — {hhmm(b.end_time)}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        {monthCount === 0 && (
+          <li className="rounded-xl border px-3 py-4 text-center text-sm text-muted-foreground">
+            لا مواعيد في هذا الشهر
+          </li>
+        )}
+      </ul>
+
+      <div className="hidden grid-cols-7 gap-1 md:grid">
         {DAYS.map((d) => (
           <div key={d.key} className="p-2 text-center text-xs font-bold text-muted-foreground">
             {d.label}
