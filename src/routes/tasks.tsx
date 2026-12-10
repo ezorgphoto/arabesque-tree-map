@@ -95,7 +95,7 @@ function TasksPage() {
 
   const empById = useMemo(() => new Map((employees.data ?? []).map((e) => [e.id, e])), [employees.data]);
   const empByName = useMemo(
-    () => new Map((employees.data ?? []).map((e) => [e.full_name.trim(), e])),
+    () => new Map((employees.data ?? []).map((e) => [(e.full_name || "").trim(), e])),
     [employees.data],
   );
 
@@ -112,27 +112,27 @@ function TasksPage() {
     return [...set].sort((a, b) => a.localeCompare(b, "ar"));
   }, [employees.data]);
 
-  const all = useMemo(() => {
-    const involved = (t: Task) => {
-      const ids = new Set<string>();
-      if (t.assignee_id) ids.add(t.assignee_id);
-      for (const link of links.data ?? []) {
-        if (link.task_id === t.id) ids.add(link.employee_id);
-      }
-      const named = empByName.get((t.assignee || "").trim());
-      if (named) ids.add(named.id);
-      return ids;
-    };
-    const unitsOf = (t: Task) => {
-      const units = new Set<string>();
-      for (const id of involved(t)) {
-        const emp = empById.get(id);
-        const unit = unitName(emp?.org_unit || emp?.department);
-        if (unit) units.add(unit);
-      }
-      return units;
-    };
+  const involved = (t: Task) => {
+    const ids = new Set<string>();
+    if (t.assignee_id) ids.add(t.assignee_id);
+    for (const link of links.data ?? []) {
+      if (link.task_id === t.id) ids.add(link.employee_id);
+    }
+    const named = empByName.get((t.assignee || "").trim());
+    if (named) ids.add(named.id);
+    return ids;
+  };
+  const unitsOf = (t: Task) => {
+    const units = new Set<string>();
+    for (const id of involved(t)) {
+      const emp = empById.get(id);
+      const unit = unitName(emp?.org_unit || emp?.department);
+      if (unit) units.add(unit);
+    }
+    return units;
+  };
 
+  const all = useMemo(() => {
     let list = tasks.data ?? [];
     if (scope === "mine") {
       const myName = (profile?.full_name || "").trim();
@@ -149,7 +149,7 @@ function TasksPage() {
       list = list.filter(
         (t) =>
           involved(t).has(personFilter) ||
-          (person && (t.assignee || "").trim() === person.full_name.trim()),
+          (person && (t.assignee || "").trim() === (person.full_name || "").trim()),
       );
     }
     if (unitFilter !== "all") {
@@ -398,7 +398,7 @@ function TasksPage() {
               </div>
 
               {items.map((t) => {
-                const unit = resolveUnit(t);
+                const unit = [...unitsOf(t)].join("، ");
                 return (
                   <article
                     key={t.id}
