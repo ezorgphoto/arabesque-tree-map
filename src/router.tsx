@@ -8,12 +8,23 @@ export const getRouter = () => {
       $_TSR?: {
         buffer: Array<() => void>;
         router: { manifest: { routes: Record<string, unknown> }; matches: unknown[] };
+        h: () => void;
+        e: () => void;
+        c: () => void;
+        p: (fn: () => void) => void;
       };
     };
     if (!host.$_TSR) {
+      const buffer: Array<() => void> = [];
       host.$_TSR = {
-        buffer: [],
+        buffer,
         router: { manifest: { routes: {} }, matches: [] },
+        h() {},
+        e() {},
+        c() {},
+        p(fn) {
+          buffer.push(fn);
+        },
       };
     }
   }
