@@ -52,19 +52,16 @@ const empty: Partial<Task> = {
   due_date: null,
 };
 
-type ScopeFilter = "mine" | "dept" | "all";
-
 function TasksPage() {
-  const { isLeadership, isSupervisor, profile, canManageTasks } = useAuth();
+  const { isLeadership, profile, canManageTasks } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Partial<Task>>(empty);
   const [extraIds, setExtraIds] = useState<string[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
-  const [scope, setScope] = useState<ScopeFilter>(canManageTasks ? (isLeadership ? "all" : "dept") : "mine");
+  const [view, setView] = useState("mine");
   const [personFilter, setPersonFilter] = useState<string>("all");
-  const [unitFilter, setUnitFilter] = useState<string>("all");
 
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const employees = useQuery({
@@ -132,17 +129,23 @@ function TasksPage() {
     return units;
   };
 
+  const isMine = (t: Task) => {
+    const myName = (profile?.full_name || "").trim();
+    return (
+      (Boolean(profile?.id) && involved(t).has(profile!.id)) ||
+      (Boolean(myName) && (t.assignee || "").trim() === myName)
+    );
+  };
+
   const all = useMemo(() => {
     let list = tasks.data ?? [];
-    if (scope === "mine") {
-      const myName = (profile?.full_name || "").trim();
-      list = list.filter(
-        (t) =>
-          (profile?.id && involved(t).has(profile.id)) ||
-          (myName && (t.assignee || "").trim() === myName),
-      );
-    } else if (scope === "dept") {
-      list = myUnit ? list.filter((t) => unitsOf(t).has(myUnit)) : [];
+    if (!isLeadership) {
+      list = myUnit ? list.filter((t) => unitsOf(t).has(myUnit)) : list.filter(isMine);
+    } else if (view === "mine") {
+      list = list.filter(isMine);
+    } else if (view.startsWith("unit:")) {
+      const unit = view.slice("unit:".length);
+      list = list.filter((t) => unitsOf(t).has(unit));
     }
     if (personFilter !== "all") {
       const person = empById.get(personFilter);
@@ -152,11 +155,8 @@ function TasksPage() {
           (person && (t.assignee || "").trim() === (person.full_name || "").trim()),
       );
     }
-    if (unitFilter !== "all") {
-      list = list.filter((t) => unitsOf(t).has(unitFilter));
-    }
     return list;
-  }, [tasks.data, links.data, scope, personFilter, unitFilter, profile, myUnit, empById, empByName]);
+  }, [tasks.data, links.data, view, personFilter, profile, myUnit, isLeadership, empById, empByName]);
 
   const suggestions = useMemo(() => {
     if (!canManageTasks) return [];
@@ -237,11 +237,11 @@ function TasksPage() {
         <div>
           <h1 className="text-3xl font-extrabold">لوحة المهام</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {canManageTasks
-              ? isLeadership
-                ? "اطّلع على مهام الأقسام، الاقتراحات، وتنبيهات التداخل."
-                : "أسند المهام لأعضاء قسمك مع اقتراحات وتنبيهات التحميل."
-              : "مهامك فقط. لا تظهر مهام الزملاء."}
+            {isLeadership
+              ? "مهامك، أو مهام قسم واحد، أو كل الأقسام."
+              : myUnit
+                ? `مهام قسم ${myUnit} فقط.`
+                : "مهام قسمك فقط."}
           </p>
         </div>
         {canManageTasks && (
@@ -259,61 +259,50 @@ function TasksPage() {
 
       {canManageTasks && (
         <div className="flex flex-wrap gap-2 rounded-xl border bg-card p-3">
-          <Select
-            value={scope}
-            onValueChange={(v) => {
-              setScope(v as ScopeFilter);
-              if (v !== "all") setUnitFilter("all");
-            }}
-          >
-            <SelectTrigger className="w-44">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent dir="rtl">
-              <SelectItem value="mine">مهامي</SelectItem>
-              {(isLeadership || isSupervisor) && <SelectItem value="dept">مهام قسمي</SelectItem>}
-              {isLeadership && <SelectItem value="all">كل الأقسام</SelectItem>}
-            </SelectContent>
-          </Select>
-          {isLeadership && (
+          {isLeadership ? (
             <Select
-              value={unitFilter}
+              value={view}
               onValueChange={(v) => {
-                setUnitFilter(v);
-                if (v !== "all") setScope("all");
+                setView(v);
+                setPersonFilter("all");
               }}
             >
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="القسم" />
+              <SelectTrigger className="w-full sm:w-56">
+                <SelectValue />
               </SelectTrigger>
               <SelectContent dir="rtl">
+                <SelectItem value="mine">مهامي</SelectItem>
                 <SelectItem value="all">كل الأقسام</SelectItem>
                 {orgUnits.map((u) => (
-                  <SelectItem key={u} value={u}>
+                  <SelectItem key={u} value={`unit:${u}`}>
                     {u}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+          ) : (
+            <p className="self-center text-sm font-bold">{myUnit ? `قسم ${myUnit}` : "قسمك"}</p>
           )}
           <Select value={personFilter} onValueChange={setPersonFilter}>
-            <SelectTrigger className="w-48">
+            <SelectTrigger className="w-full sm:w-48">
               <SelectValue placeholder="الشخص" />
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectItem value="all">كل الأشخاص</SelectItem>
-              {(employees.data ?? []).map((e) => (
-                <SelectItem key={e.id} value={e.id}>
-                  {e.full_name}
-                </SelectItem>
-              ))}
+              {(employees.data ?? [])
+                .filter((e) => {
+                  const unit = unitName(e.org_unit || e.department);
+                  if (!isLeadership) return !!myUnit && unit === myUnit;
+                  if (view.startsWith("unit:")) return unit === view.slice("unit:".length);
+                  return true;
+                })
+                .map((e) => (
+                  <SelectItem key={e.id} value={e.id}>
+                    {e.full_name}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
-          {scope === "dept" && (
-            <span className="self-center text-xs text-muted-foreground">
-              {myUnit ? `قسمك في الزملاء: ${myUnit}` : "عيّن القسم في بطاقتك ضمن الزملاء حتى يعمل هذا الفلتر"}
-            </span>
-          )}
           <Badge variant="secondary" className="self-center">
             {all.length} مهمة ظاهرة
           </Badge>
