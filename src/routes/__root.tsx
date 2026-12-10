@@ -27,7 +27,6 @@ import {
   Shield,
   ClipboardCheck,
   Radio,
-  UserRoundSearch,
 } from "lucide-react";
 
 import appCss from "../styles.css?url";
@@ -46,8 +45,7 @@ const NAV = [
   { to: "/notes", label: "الملاحظات", icon: NotebookPen, roles: ["manager", "deputy", "supervisor"] },
   { to: "/messages", label: "المراسلات", icon: MessagesSquare, roles: ["manager", "deputy", "supervisor"] },
   { to: "/committees", label: "اللجان", icon: Landmark, roles: ["manager", "deputy", "supervisor"] },
-  { to: "/employees", label: "الزملاء", icon: Users, roles: ["manager", "deputy"] },
-  { to: "/recruitment", label: "الاستقطاب", icon: UserRoundSearch, roles: ["manager", "deputy"] },
+  { to: "/employees", label: "الزملاء والاستقطاب", icon: Users, roles: ["manager", "deputy"] },
   { to: "/hierarchy", label: "الهيكل التنظيمي", icon: Network, roles: ["manager", "deputy"] },
   { to: "/permissions", label: "الصلاحيات", icon: Shield, roles: ["manager"] },
   { to: "/command", label: "غرفة التخطيط", icon: Radio, roles: ["manager"] },
@@ -62,7 +60,6 @@ const NAV_GROUPS = [
     title: "إدارة",
     paths: [
       "/employees",
-      "/recruitment",
       "/hierarchy",
       "/permissions",
       "/command",

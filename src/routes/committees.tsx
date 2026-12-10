@@ -41,7 +41,7 @@ function CommitteesPage() {
   const { profile, isLeadership, canManageTasks } = useAuth();
   const qc = useQueryClient();
   const myUnit = (profile?.org_unit || profile?.department || "").trim();
-  const [unit, setUnit] = useState(myUnit);
+  const [picked, setPicked] = useState("");
   const [form, setForm] = useState({
     title: "",
     amount: "",
@@ -51,36 +51,54 @@ function CommitteesPage() {
   });
 
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
+  const nodes = useQuery({ queryKey: ["org_nodes"], queryFn: api.orgNodes.list });
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects.list });
   const reports = useQuery({ queryKey: ["reports"], queryFn: listReports });
+
+  const committees = useMemo(() => {
+    const fromNodes = (nodes.data ?? [])
+      .map((n) => {
+        const label = (n.title || n.department || "").trim();
+        const keys = [n.title, n.department, n.person].map((s) => (s || "").trim()).filter(Boolean);
+        return { id: n.id, label, person: (n.person || "").trim(), notes: n.notes || "", keys };
+      })
+      .filter((n) => n.label);
+    if (fromNodes.length) return fromNodes;
+    const seen = new Map<string, { id: string; label: string; person: string; notes: string; keys: string[] }>();
+    for (const e of employees.data ?? []) {
+      const name = (e.org_unit || e.department || "").trim();
+      if (!name || seen.has(name)) continue;
+      seen.set(name, { id: `unit:${name}`, label: name, person: "", notes: "", keys: [name] });
+    }
+    return [...seen.values()];
+  }, [nodes.data, employees.data]);
+
+  const visibleCommittees = committees.filter((c) => {
+    if (isLeadership || !myUnit) return true;
+    return c.keys.some((key) => key === myUnit || key.includes(myUnit) || myUnit.includes(key));
+  });
+  const current = visibleCommittees.find((c) => c.id === picked) ?? visibleCommittees[0];
+  const active = current?.label ?? "";
   const fund = useQuery({
-    queryKey: ["fund_entries", unit],
+    queryKey: ["fund_entries", active],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("fund_entries")
         .select("*")
-        .eq("org_unit", unit)
+        .eq("org_unit", active)
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
       return (data ?? []) as FundRow[];
     },
-    enabled: !!unit,
+    enabled: !!active,
   });
-
-  const units = useMemo(() => {
-    const set = new Set<string>();
-    for (const e of employees.data ?? []) {
-      const name = (e.org_unit || e.department || "").trim();
-      if (name) set.add(name);
-    }
-    return [...set].sort((a, b) => a.localeCompare(b, "ar"));
-  }, [employees.data]);
-
-  const active = unit || units[0] || "";
-  const people = (employees.data ?? []).filter(
-    (e) => (e.org_unit || e.department || "").trim() === active,
-  );
+  const people = (employees.data ?? []).filter((e) => {
+    if (!current) return false;
+    const unit = (e.org_unit || e.department || "").trim();
+    const name = e.full_name.trim();
+    return current.keys.some((key) => key === unit || key === name || (unit && (key.includes(unit) || unit.includes(key))));
+  });
   const peopleIds = new Set(people.map((e) => e.id));
   const unitTasks = (tasks.data ?? []).filter(
     (t) => peopleIds.has(t.assignee_id ?? "") || (t.assignee && people.some((p) => p.full_name === t.assignee)),
@@ -127,22 +145,39 @@ function CommitteesPage() {
             مهام اللجنة وتقاريرها وصندوقها، مربوطة بأعضاء القسم.
           </p>
         </div>
-        <Select value={active} onValueChange={setUnit}>
-          <SelectTrigger className="w-56">
-            <SelectValue placeholder="اللجنة" />
-          </SelectTrigger>
-          <SelectContent dir="rtl">
-            {units.map((name) => (
-              <SelectItem key={name} value={name}>
-                {name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </header>
 
-      {!isLeadership && myUnit && active !== myUnit ? (
-        <p className="text-sm text-muted-foreground">تعرض لجنتك فقط حسب الصلاحية.</p>
+      {visibleCommittees.length ? (
+        <div className="flex gap-2 overflow-x-auto pb-1">
+          {visibleCommittees.map((c) => {
+            const selected = c.id === current?.id;
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setPicked(c.id)}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-bold ${
+                  selected ? "border-primary bg-primary text-primary-foreground" : "bg-card"
+                }`}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+          لا توجد لجان بعد. أضف وحدات الهيكل التنظيمي، أو اكتب اسم القسم في بطاقة الزميل.
+        </p>
+      )}
+
+      {current?.person ? (
+        <p className="text-sm">
+          المسؤول في الهيكل: <span className="font-extrabold">{current.person}</span>
+          {people.some((p) => p.full_name.trim() === current.person)
+            ? " — مربوط بحساب زميل"
+            : " — لم يُطابق اسماً في الزملاء بعد"}
+        </p>
       ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

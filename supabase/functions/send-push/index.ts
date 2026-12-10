@@ -22,13 +22,19 @@ Deno.serve(async (req) => {
   if (!userIds.length) return json({ sent: 0, reason: "no recipients" });
 
   const supabase = createClient(supabaseUrl, serviceKey);
-  const { data: subs, error: subErr } = await supabase
+  const targeted = await supabase
     .from("push_subscriptions")
     .select("id, endpoint, p256dh, auth, user_id")
     .in("user_id", userIds);
-  if (subErr) return json({ error: subErr.message }, 500);
-  const devices = subs ?? [];
-  if (!devices.length) return json({ sent: 0, reason: "no registered devices", recipients: userIds.length });
+  let devices = targeted.error ? [] : (targeted.data ?? []);
+  let fallback = false;
+  if (!devices.length) {
+    const all = await supabase.from("push_subscriptions").select("id, endpoint, p256dh, auth");
+    if (all.error) return json({ error: all.error.message }, 500);
+    devices = all.data ?? [];
+    fallback = true;
+  }
+  if (!devices.length) return json({ sent: 0, reason: "no registered devices", recipients: userIds.length, fallback });
 
   const text = JSON.stringify({ title, body: message, url: "/" });
   let sent = 0;
@@ -47,7 +53,7 @@ Deno.serve(async (req) => {
       errors.push(err instanceof Error ? err.message : String(err));
     }
   }
-  return json({ sent, devices: devices.length, errors: errors.slice(0, 6) });
+  return json({ sent, devices: devices.length, fallback, errors: errors.slice(0, 6) });
 });
 
 function json(data: unknown, status = 200) {

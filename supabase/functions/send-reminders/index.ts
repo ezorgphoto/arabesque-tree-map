@@ -15,9 +15,24 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(supabaseUrl, serviceKey);
   let forceTest = false;
+  let body: { test?: boolean; userIds?: string[]; title?: string; body?: string } | null = null;
   if (req.method === "POST") {
-    const body = await req.json().catch(() => null) as { test?: boolean } | null;
+    body = await req.json().catch(() => null);
     if (body?.test) forceTest = true;
+  }
+
+  const userIds = (body?.userIds ?? []).filter(Boolean);
+  if (userIds.length && body?.title) {
+    const result = await deliverToUsers(
+      supabase,
+      userIds,
+      body.title,
+      body.body ?? "",
+      vapidPublic,
+      vapidPrivate,
+      vapidSubject,
+    );
+    return json(result);
   }
 
   const { data: subs, error: subErr } = await supabase
@@ -212,4 +227,47 @@ async function sendWebPush(
     },
     body,
   });
+}
+
+async function deliverToUsers(
+  supabase: ReturnType<typeof createClient>,
+  userIds: string[],
+  title: string,
+  message: string,
+  vapidPublic: string,
+  vapidPrivate: string,
+  vapidSubject: string,
+) {
+  const targeted = await supabase
+    .from("push_subscriptions")
+    .select("id, endpoint, p256dh, auth, user_id")
+    .in("user_id", userIds);
+  let devices = targeted.error ? [] : (targeted.data ?? []);
+  let fallback = false;
+  if (!devices.length) {
+    const all = await supabase.from("push_subscriptions").select("id, endpoint, p256dh, auth");
+    if (all.error) return { error: all.error.message, sent: 0 };
+    devices = all.data ?? [];
+    fallback = true;
+  }
+  if (!devices.length) return { sent: 0, reason: "no registered devices", recipients: userIds.length };
+
+  const text = JSON.stringify({ title: title.slice(0, 120), body: message.slice(0, 240), url: "/" });
+  let sent = 0;
+  const errors: string[] = [];
+  for (const s of devices) {
+    try {
+      const res = await sendWebPush(s, text, vapidPublic, vapidPrivate, vapidSubject);
+      if (res.ok || res.status === 201) sent++;
+      else if (res.status === 404 || res.status === 410) {
+        await supabase.from("push_subscriptions").delete().eq("id", s.id);
+      } else {
+        const t = await res.text().catch(() => "");
+        errors.push(String(res.status) + " " + t.slice(0, 120));
+      }
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  return { sent, devices: devices.length, fallback, errors: errors.slice(0, 6) };
 }

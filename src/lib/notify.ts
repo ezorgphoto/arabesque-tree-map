@@ -1,4 +1,7 @@
+import { toast } from "sonner";
+
 import { supabase } from "@/integrations/supabase/client";
+import { showLocalNotification } from "@/lib/reminders";
 
 /** إشعار داخل التطبيق + محاولة Push للجهاز حتى لو كان التطبيق مغلقاً. */
 export async function notifyEmployees(employeeIds: string[], title: string, message: string) {
@@ -8,6 +11,9 @@ export async function notifyEmployees(employeeIds: string[], title: string, mess
   if (error) return;
   const userIds = [...new Set((data ?? []).map((row) => row.user_id).filter((id): id is string => Boolean(id)))];
   if (!userIds.length) return;
+
+  const me = (await supabase.auth.getUser()).data.user?.id;
+  const shownHere = me && userIds.includes(me) ? await showLocalNotification(title, message) : false;
 
   const rows = userIds.map((recipient_user_id) => ({
     title,
@@ -20,9 +26,16 @@ export async function notifyEmployees(employeeIds: string[], title: string, mess
     await supabase.from("notifications").insert({ title, message, is_read: false } as never);
   }
 
-  await supabase.functions.invoke("send-push", {
-    body: { userIds, title, body: message },
-  }).catch(() => undefined);
+  const payload = { userIds, title, body: message };
+  const pushed = await supabase.functions.invoke("send-reminders", { body: payload }).catch(() => null);
+  const sent = Number((pushed?.data as { sent?: number } | null)?.sent ?? 0);
+  if (!sent) {
+    const second = await supabase.functions.invoke("send-push", { body: payload }).catch(() => null);
+    const sent2 = Number((second?.data as { sent?: number } | null)?.sent ?? 0);
+    if (!sent2 && !shownHere) {
+      toast.message("حُفظ الإشعار داخل التطبيق. لم يصل إشعار الجوال لأن خدمة الإرسال على الخادم لم تُحدَّث بعد.");
+    }
+  }
 }
 
 export async function notifyAllAccounts(title: string, message: string) {

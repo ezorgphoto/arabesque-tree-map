@@ -1,9 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ClipboardList, Pencil, Plus, Search, Trash2, UsersRound } from "lucide-react";
-import { api, STATUSES, type Employee } from "@/lib/api";
+import { ClipboardList, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { api, STATUSES, TASK_COLUMNS, type Employee } from "@/lib/api";
+import { RecruitmentReport } from "@/components/RecruitmentReport";
 import { ROLE_LABEL, useAuth } from "@/lib/auth";
 import { listReports, formatDate } from "@/lib/reports-hub";
 import { DEPARTMENT_LABELS } from "@/lib/report-templates";
@@ -85,10 +86,12 @@ function EmployeesPage() {
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Partial<Employee>>(empty);
   const [term, setTerm] = useState("");
+  const [view, setView] = useState<"people" | "recruitment">("people");
   const [profileOpen, setProfileOpen] = useState(false);
   const [profile, setProfile] = useState<Partial<Employee>>({});
 
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
+  const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const branches = useQuery({ queryKey: ["branches"], queryFn: api.branches.list });
   const reports = useQuery({ queryKey: ["reports"], queryFn: listReports });
   const tagOptions = useQuery({ queryKey: ["profile-tags"], queryFn: api.profileTags.list });
@@ -189,22 +192,33 @@ function EmployeesPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-extrabold">{isLeadership ? "الموظفون" : "زملاء القسم"}</h1>
+          <h1 className="text-3xl font-extrabold">{isLeadership ? "الزملاء والاستقطاب" : "زملاء القسم"}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {isLeadership
-              ? "سجل الأعضاء مع القسم والصلاحية. ضع بريداً لكل شخص ثم اطلب منه إنشاء حساب من صفحة الدخول."
+              ? "بطاقات الزملاء، مهامهم، وتقرير الاستقطاب في صفحة واحدة."
               : "الأعضاء العاملون معك في القسم. لا يمكنك الاطلاع على مهام أو ملفات الآخرين الخاصة."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {isLeadership && (
-            <Button asChild variant="outline">
-              <Link to="/recruitment">
-                <UsersRound className="size-4" /> تقرير الاستقطاب
-              </Link>
-            </Button>
+            <div className="flex rounded-lg border bg-card p-1">
+              <button
+                type="button"
+                onClick={() => setView("people")}
+                className={`rounded-md px-3 py-1.5 text-sm font-bold ${view === "people" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              >
+                الزملاء والمهام
+              </button>
+              <button
+                type="button"
+                onClick={() => setView("recruitment")}
+                className={`rounded-md px-3 py-1.5 text-sm font-bold ${view === "recruitment" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+              >
+                الاستقطاب
+              </button>
+            </div>
           )}
-          {isLeadership && (
+          {isLeadership && view === "people" && (
             <Button
               onClick={() => {
                 setForm(empty);
@@ -223,6 +237,10 @@ function EmployeesPage() {
         </div>
       ) : null}
 
+      {isLeadership && view === "recruitment" ? (
+        <RecruitmentReport />
+      ) : (
+      <>
       <div className="panel overflow-hidden">
         <div className="border-b p-4">
           <div className="relative max-w-sm">
@@ -310,6 +328,34 @@ function EmployeesPage() {
           )}
         </ul>
       </div>
+
+      <section className="panel p-4">
+        <h2 className="font-extrabold">مهام الزملاء</h2>
+        <ul className="mt-2 space-y-1 text-sm">
+          {(tasks.data ?? [])
+            .filter((t) => {
+              const ids = new Set(rows.map((e) => e.id));
+              const names = new Set(rows.map((e) => e.full_name));
+              return ids.has(t.assignee_id ?? "") || names.has(t.assignee ?? "");
+            })
+            .slice(0, 20)
+            .map((t) => (
+              <li key={t.id} className="flex flex-wrap justify-between gap-2">
+                <span className="font-semibold">{t.title}</span>
+                <span className="text-muted-foreground">
+                  {TASK_COLUMNS.find((c) => c.key === t.status)?.label} · {t.assignee || "بدون إسناد"}
+                </span>
+              </li>
+            ))}
+          {!(tasks.data ?? []).some((t) => {
+            const ids = new Set(rows.map((e) => e.id));
+            const names = new Set(rows.map((e) => e.full_name));
+            return ids.has(t.assignee_id ?? "") || names.has(t.assignee ?? "");
+          }) && <li className="text-muted-foreground">لا مهام مسندة لهؤلاء الزملاء.</li>}
+        </ul>
+      </section>
+      </>
+      )}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent dir="rtl" className="max-w-lg">

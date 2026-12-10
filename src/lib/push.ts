@@ -76,6 +76,23 @@ export async function registerPushSubscription(): Promise<{
         { onConflict: "endpoint" },
       );
 
+    if (error && /user_id|schema cache|column/i.test(error.message)) {
+      const retry = await (supabase as unknown as {
+        from: (t: string) => {
+          upsert: (
+            row: Record<string, string | null>,
+            opts: { onConflict: string },
+          ) => Promise<{ error: { message: string } | null }>;
+        };
+      })
+        .from("push_subscriptions")
+        .upsert(
+          { endpoint, p256dh, auth, user_agent: navigator.userAgent.slice(0, 300) },
+          { onConflict: "endpoint" },
+        );
+      if (retry.error) return { ok: false, reason: retry.error.message };
+      return { ok: true };
+    }
     if (error) return { ok: false, reason: error.message };
     return { ok: true };
   } catch (e) {
