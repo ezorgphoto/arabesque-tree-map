@@ -187,6 +187,16 @@ function Dashboard() {
         </div>
       ) : null}
 
+      <div className="panel flex flex-wrap items-center justify-between gap-2 p-4">
+        <div>
+          <p className="font-extrabold">لجان العمل</p>
+          <p className="text-xs text-muted-foreground">مهام كل لجنة، تقاريرها، ورصيد الصندوق.</p>
+        </div>
+        <Link to="/committees" className="text-sm font-bold text-primary">
+          فتح اللجان
+        </Link>
+      </div>
+
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Kpi
           label="إجمالي الأعضاء"

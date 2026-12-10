@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { AlertTriangle, CalendarDays, Lightbulb, Plus, Trash2, User } from "lucide-react";
 import { api, PRIORITIES, type Task } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/integrations/supabase/client";
+import { notifyEmployees } from "@/lib/notify";
 import { buildTaskSuggestions } from "@/lib/task-suggestions";
 import { detectWorkloadOverlaps } from "@/lib/task-overlap";
 import { KANBAN_PRIORITIES, priorityBadgeClass, TASK_BOARD_COLUMNS } from "@/features/tasks/constants";
@@ -57,6 +59,7 @@ function TasksPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Partial<Task>>(empty);
+  const [extraIds, setExtraIds] = useState<string[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [overCol, setOverCol] = useState<string | null>(null);
   const [scope, setScope] = useState<ScopeFilter>(canManageTasks ? (isLeadership ? "all" : "dept") : "mine");
@@ -75,7 +78,20 @@ function TasksPage() {
     enabled: canManageTasks,
   });
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: ["tasks"] });
+  const links = useQuery({
+    queryKey: ["task_assignees"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("task_assignees").select("task_id, employee_id");
+      if (error) return [] as { task_id: string; employee_id: string }[];
+      return (data ?? []) as { task_id: string; employee_id: string }[];
+    },
+    enabled: canManageTasks,
+  });
+
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["tasks"] });
+    void qc.invalidateQueries({ queryKey: ["task_assignees"] });
+  };
 
   const empById = useMemo(() => new Map((employees.data ?? []).map((e) => [e.id, e])), [employees.data]);
   const empByName = useMemo(
@@ -142,7 +158,17 @@ function TasksPage() {
       if (rest.description) rest.description = sanitizePlainText(rest.description, 5000);
       const check = validateTaskPayload(rest);
       if (!check.ok) throw new Error(check.error);
-      return id ? api.tasks.update(id, rest) : api.tasks.create(rest);
+      const saved = id ? await api.tasks.update(id, rest) : await api.tasks.create(rest);
+      const taskId = (saved as Task).id;
+      const assigneeIds = [...new Set([rest.assignee_id, ...extraIds].filter((x): x is string => Boolean(x)))];
+      if (taskId && assigneeIds.length) {
+        await supabase.from("task_assignees").delete().eq("task_id", taskId);
+        await supabase.from("task_assignees").insert(
+          assigneeIds.map((employee_id) => ({ task_id: taskId, employee_id })) as never,
+        );
+        await notifyEmployees(assigneeIds, "مهمة مسندة إليك", rest.title ?? "مهمة");
+      }
+      return saved;
     },
     onSuccess: () => {
       invalidate();
@@ -200,6 +226,7 @@ function TasksPage() {
           <Button
             onClick={() => {
               setForm(empty);
+              setExtraIds([]);
               setOpen(true);
             }}
           >
@@ -341,6 +368,11 @@ function TasksPage() {
                     onDragEnd={() => setDragId(null)}
                     onClick={() => {
                       setForm(t);
+                      setExtraIds(
+                        (links.data ?? [])
+                          .filter((link) => link.task_id === t.id && link.employee_id !== t.assignee_id)
+                          .map((link) => link.employee_id),
+                      );
                       setOpen(true);
                     }}
                     className="cursor-grab rounded-xl border bg-background p-3 text-right shadow-sm transition-shadow hover:shadow-md active:cursor-grabbing"
@@ -367,10 +399,16 @@ function TasksPage() {
                       <span className={`rounded-md px-2 py-0.5 font-semibold ${priorityBadgeClass(t.priority)}`}>
                         {PRIORITIES[t.priority] ?? KANBAN_PRIORITIES[t.priority as keyof typeof KANBAN_PRIORITIES] ?? t.priority}
                       </span>
-                      {t.assignee && (
+                      {(t.assignee || (links.data ?? []).some((l) => l.task_id === t.id)) && (
                         <span className="flex items-center gap-1 text-muted-foreground">
                           <User className="size-3" />
-                          {t.assignee}
+                          {[
+                            t.assignee,
+                            ...(links.data ?? [])
+                              .filter((l) => l.task_id === t.id && l.employee_id !== t.assignee_id)
+                              .map((l) => employees.data?.find((e) => e.id === l.employee_id)?.full_name)
+                              .filter(Boolean),
+                          ].join("، ")}
                         </span>
                       )}
                       {unit && (
@@ -486,6 +524,34 @@ function TasksPage() {
                   <Input value={form.assignee || profile?.full_name || ""} readOnly />
                 )}
               </div>
+              {canManageTasks && (
+                <div className="sm:col-span-2">
+                  <Label>إسناد إضافي (أكثر من شخص أو قسم)</Label>
+                  <div className="mt-2 flex max-h-36 flex-wrap gap-2 overflow-y-auto rounded-md border p-2">
+                    {(employees.data ?? []).map((e) => {
+                      const active = extraIds.includes(e.id) || form.assignee_id === e.id;
+                      return (
+                        <button
+                          key={e.id}
+                          type="button"
+                          onClick={() => {
+                            if (form.assignee_id === e.id) return;
+                            setExtraIds((ids) =>
+                              ids.includes(e.id) ? ids.filter((id) => id !== e.id) : [...ids, e.id],
+                            );
+                          }}
+                          className={`rounded-md px-2 py-1 text-[11px] font-bold ${
+                            active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {e.full_name}
+                          {e.org_unit ? ` · ${e.org_unit}` : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <div>
                 <Label>تاريخ الاستحقاق</Label>
                 <Input

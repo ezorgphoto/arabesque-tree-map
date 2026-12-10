@@ -55,10 +55,11 @@ export async function registerPushSubscription(): Promise<{
     }
 
     // الجدول غير موجود بعد في الأنواع المولَّدة — نستخدم استدعاءاً مرناً.
+    const { data: userData } = await supabase.auth.getUser();
     const { error } = await (supabase as unknown as {
       from: (t: string) => {
         upsert: (
-          row: Record<string, string>,
+          row: Record<string, string | null>,
           opts: { onConflict: string },
         ) => Promise<{ error: { message: string } | null }>;
       };
@@ -70,6 +71,7 @@ export async function registerPushSubscription(): Promise<{
           p256dh,
           auth,
           user_agent: navigator.userAgent.slice(0, 300),
+          user_id: userData.user?.id ?? null,
         },
         { onConflict: "endpoint" },
       );

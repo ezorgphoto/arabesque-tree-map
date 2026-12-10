@@ -32,6 +32,7 @@ import {
 } from "@/lib/extras";
 import { api, PROJECT_STATUSES, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { notifyAllAccounts, notifyEmployees } from "@/lib/notify";
 
 export const Route = createFileRoute("/planner")({
   component: PlannerPage,
@@ -158,12 +159,28 @@ function PlannerPage() {
     isLeadership || p.created_by === profile?.id || p.manager_id === profile?.id;
 
   const saveProject = useMutation({
-    mutationFn: (row: Partial<Project>) =>
-      api.projects.create({
+    mutationFn: async (row: Partial<Project>) => {
+      const person = (people.data ?? []).find((e) => e.id === row.manager_id);
+      const created = (await api.projects.create({
         ...row,
         created_by: profile?.id,
-        org_unit: row.org_unit || profile?.org_unit || profile?.department || "",
-      }),
+        org_unit: row.org_unit || person?.org_unit || person?.department || profile?.org_unit || "",
+      })) as Project;
+      if (row.manager_id) {
+        await api.tasks.create({
+          title: `مشروع: ${row.title ?? "جديد"}`,
+          description: row.description ?? "",
+          status: "todo",
+          priority: "medium",
+          assignee: person?.full_name ?? "",
+          assignee_id: row.manager_id,
+          due_date: row.end_date ?? null,
+          project_id: created.id,
+        });
+        await notifyEmployees([row.manager_id], "أُسند إليك مشروع", row.title ?? "مشروع جديد");
+      }
+      return created;
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["projects"] });
       setProjectOpen(false);
@@ -191,7 +208,9 @@ function PlannerPage() {
       const { id, created_at, repeats_weekly, ...rest } = payload;
       const eventDate = repeats_weekly ? null : dateOnly(rest.event_date) || null;
       const row = { ...rest, event_date: eventDate };
-      return id ? scheduleApi.update(id, row) : scheduleApi.create(row);
+      const saved = id ? await scheduleApi.update(id, row) : await scheduleApi.create(row);
+      await notifyAllAccounts("تحديث في المخطط", row.title ?? "موعد");
+      return saved;
     },
     onSuccess: () => {
       invalidate();
@@ -283,7 +302,27 @@ function PlannerPage() {
 
       {view === "week" && (
         <>
-          <div className="panel overflow-x-auto p-2">
+          <div className="space-y-2 md:hidden">
+            {DAYS.map((d) => {
+              const items = weeklyBlocks.filter((b) => b.day_of_week === d.key);
+              return (
+                <section key={d.key} className="rounded-xl border bg-card p-3">
+                  <h3 className="text-sm font-extrabold">{d.label}</h3>
+                  <ul className="mt-2 space-y-1">
+                    {items.map((b) => (
+                      <li key={b.id}>
+                        <button type="button" className="text-sm font-semibold" onClick={() => openEdit(b)}>
+                          {hhmm(b.start_time)} — {b.title}
+                        </button>
+                      </li>
+                    ))}
+                    {!items.length && <li className="text-xs text-muted-foreground">لا مواعيد</li>}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+          <div className="panel hidden overflow-x-auto p-2 md:block">
             <div className="min-w-[52rem]">
               <div className="grid grid-cols-[5rem_repeat(7,minmax(0,1fr))] gap-1">
                 <div className="sticky top-0 z-10 rounded-md bg-muted/60 p-2 text-center text-xs font-bold">

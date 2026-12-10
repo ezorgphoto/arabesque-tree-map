@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AssistantRouteImport } from './routes/assistant'
 import { Route as CommandRouteImport } from './routes/command'
+import { Route as CommitteesRouteImport } from './routes/committees'
+import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as EmployeesRouteImport } from './routes/employees'
 import { Route as HierarchyRouteImport } from './routes/hierarchy'
 import { Route as LoginRouteImport } from './routes/login'
@@ -42,6 +44,16 @@ const AssistantRoute = AssistantRouteImport.update({
 const CommandRoute = CommandRouteImport.update({
   id: '/command',
   path: '/command',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CommitteesRoute = CommitteesRouteImport.update({
+  id: '/committees',
+  path: '/committees',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MessagesRoute = MessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmployeesRoute = EmployeesRouteImport.update({
@@ -129,6 +141,8 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/assistant': typeof AssistantRoute
   '/command': typeof CommandRoute
+  '/committees': typeof CommitteesRoute
+  '/messages': typeof MessagesRoute
   '/employees': typeof EmployeesRoute
   '/hierarchy': typeof HierarchyRoute
   '/login': typeof LoginRoute
@@ -150,6 +164,8 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/assistant': typeof AssistantRoute
   '/command': typeof CommandRoute
+  '/committees': typeof CommitteesRoute
+  '/messages': typeof MessagesRoute
   '/employees': typeof EmployeesRoute
   '/hierarchy': typeof HierarchyRoute
   '/login': typeof LoginRoute
@@ -171,6 +187,8 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/assistant': typeof AssistantRoute
   '/command': typeof CommandRoute
+  '/committees': typeof CommitteesRoute
+  '/messages': typeof MessagesRoute
   '/employees': typeof EmployeesRoute
   '/hierarchy': typeof HierarchyRoute
   '/login': typeof LoginRoute
@@ -194,6 +212,8 @@ export interface FileRouteTypes {
     | '/'
     | '/assistant'
     | '/command'
+    | '/committees'
+    | '/messages'
     | '/employees'
     | '/hierarchy'
     | '/login'
@@ -215,6 +235,8 @@ export interface FileRouteTypes {
     | '/'
     | '/assistant'
     | '/command'
+    | '/committees'
+    | '/messages'
     | '/employees'
     | '/hierarchy'
     | '/login'
@@ -235,6 +257,8 @@ export interface FileRouteTypes {
     | '/'
     | '/assistant'
     | '/command'
+    | '/committees'
+    | '/messages'
     | '/employees'
     | '/hierarchy'
     | '/login'
@@ -257,6 +281,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AssistantRoute: typeof AssistantRoute
   CommandRoute: typeof CommandRoute
+  CommitteesRoute: typeof CommitteesRoute
+  MessagesRoute: typeof MessagesRoute
   EmployeesRoute: typeof EmployeesRoute
   HierarchyRoute: typeof HierarchyRoute
   LoginRoute: typeof LoginRoute
@@ -294,6 +320,20 @@ declare module '@tanstack/react-router' {
       path: '/command'
       fullPath: '/command'
       preLoaderRoute: typeof CommandRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/committees': {
+      id: '/committees'
+      path: '/committees'
+      fullPath: '/committees'
+      preLoaderRoute: typeof CommitteesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/messages': {
+      id: '/messages'
+      path: '/messages'
+      fullPath: '/messages'
+      preLoaderRoute: typeof MessagesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/employees': {
@@ -428,6 +468,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AssistantRoute: AssistantRoute,
   CommandRoute: CommandRoute,
+  CommitteesRoute: CommitteesRoute,
+  MessagesRoute: MessagesRoute,
   EmployeesRoute: EmployeesRoute,
   HierarchyRoute: HierarchyRoute,
   LoginRoute: LoginRoute,
