@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, TASK_COLUMNS } from "@/lib/api";
+import { colleagueUnit } from "@/lib/org-unit";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { listReports } from "@/lib/reports-hub";
@@ -40,7 +41,7 @@ export const Route = createFileRoute("/committees")({
 function CommitteesPage() {
   const { profile, isLeadership, canManageTasks } = useAuth();
   const qc = useQueryClient();
-  const myUnit = (profile?.org_unit || profile?.department || "").trim();
+  const myUnit = colleagueUnit(profile ?? {});
   const [picked, setPicked] = useState("");
   const [form, setForm] = useState({
     title: "",
@@ -58,7 +59,7 @@ function CommitteesPage() {
   const committees = useMemo(() => {
     const seen = new Map<string, { id: string; label: string }>();
     for (const e of employees.data ?? []) {
-      const name = (e.org_unit || e.department || "").trim().replace(/\s+/g, " ");
+      const name = colleagueUnit(e);
       if (!name || seen.has(name)) continue;
       seen.set(name, { id: name, label: name });
     }
@@ -83,7 +84,7 @@ function CommitteesPage() {
     enabled: financeUnit,
   });
   const people = (employees.data ?? []).filter((e) => {
-    const unit = (e.org_unit || e.department || "").trim().replace(/\s+/g, " ");
+    const unit = colleagueUnit(e);
     return !!active && unit === active;
   });
   const peopleIds = new Set(people.map((e) => e.id));

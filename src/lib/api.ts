@@ -146,12 +146,44 @@ export const api = {
   employees: {
     list: async () => {
       await withSession();
-      return unwrap<Employee[]>(await supabase.from("employees").select("*").order("created_at"));
+      const full = await supabase.rpc("employees_for_leadership" as never);
+      const missingFn = Boolean(
+        full.error &&
+          /employees_for_leadership|schema cache|does not exist|PGRST202/i.test(full.error.message),
+      );
+      if (missingFn) {
+        return unwrap<Employee[]>(await supabase.from("employees").select("*").order("created_at"));
+      }
+      if (!full.error && Array.isArray(full.data) && full.data.length > 0) {
+        return full.data as Employee[];
+      }
+      const safe = await supabase
+        .from("employees")
+        .select("id, full_name, job_title, department, org_unit, app_role, status, branch_id, hired_at, created_at, user_id")
+        .order("created_at");
+      if (safe.error) {
+        if (!full.error) return (full.data ?? []) as Employee[];
+        throw new Error(safe.error.message);
+      }
+      return (safe.data ?? []) as Employee[];
     },
     create: async (row: Partial<Employee>) =>
-      unwrap(await supabase.from("employees").insert(row as never).select().single()),
+      unwrap(
+        await supabase
+          .from("employees")
+          .insert(row as never)
+          .select("id, full_name, job_title, department, org_unit, app_role, status, branch_id, hired_at, created_at, user_id")
+          .single(),
+      ),
     update: async (id: string, row: Partial<Employee>) =>
-      unwrap(await supabase.from("employees").update(row as never).eq("id", id).select().single()),
+      unwrap(
+        await supabase
+          .from("employees")
+          .update(row as never)
+          .eq("id", id)
+          .select("id, full_name, job_title, department, org_unit, app_role, status, branch_id, hired_at, created_at, user_id")
+          .single(),
+      ),
     remove: async (id: string) => {
       const { error } = await supabase.from("employees").delete().eq("id", id);
       if (error) throw new Error(error.message);

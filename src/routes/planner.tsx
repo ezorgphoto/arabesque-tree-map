@@ -32,6 +32,7 @@ import {
 } from "@/lib/extras";
 import { api, PROJECT_STATUSES, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { colleagueUnit } from "@/lib/org-unit";
 import { notifyAllAccounts, notifyEmployees } from "@/lib/notify";
 
 export const Route = createFileRoute("/planner")({
@@ -99,8 +100,6 @@ const palette = [
 
 const colorFor = (title: string) => palette[title.length % palette.length];
 
-let purgedOldSchedule = false;
-
 const monthLabel = (year: number, month: number) =>
   new Intl.DateTimeFormat("ar", { month: "long", year: "numeric" }).format(new Date(year, month, 1));
 
@@ -156,23 +155,14 @@ function PlannerPage() {
     enabled: !!profile && (isLeadership || isSupervisor),
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["weekly_schedule"] });
-
-  useEffect(() => {
-    if (!isLeadership || !blocks.isSuccess || purgedOldSchedule) return;
+  const [pendingDelete, setPendingDelete] = useState<ScheduleBlock | null>(null);
+  const pastBlocks = useMemo(() => {
     const today = isoDate(new Date());
-    const old = (blocks.data ?? []).filter((b) => {
+    return (blocks.data ?? []).filter((b) => {
       const day = dateOnly(b.event_date);
-      return !day || day < today;
+      return Boolean(day) && day < today;
     });
-    purgedOldSchedule = true;
-    if (!old.length) return;
-    void Promise.all(old.map((b) => scheduleApi.remove(b.id)))
-      .then(() => {
-        invalidate();
-        toast.success(`حُذفت ${old.length} من المواعيد القديمة`);
-      })
-      .catch((e: Error) => toast.error(e.message));
-  }, [isLeadership, blocks.isSuccess, blocks.data]);
+  }, [blocks.data]);
   const roots = useMemo(() => (projects.data ?? []).filter((p) => !p.parent_id), [projects.data]);
   const canDeleteProject = (p: Project) =>
     isLeadership || p.created_by === profile?.id || p.manager_id === profile?.id;
@@ -183,7 +173,7 @@ function PlannerPage() {
       const created = (await api.projects.create({
         ...row,
         created_by: profile?.id,
-        org_unit: row.org_unit || person?.org_unit || person?.department || profile?.org_unit || "",
+        org_unit: row.org_unit || colleagueUnit(person ?? {}) || colleagueUnit(profile ?? {}),
       })) as Project;
       if (row.manager_id) {
         await api.tasks.create({
@@ -418,9 +408,7 @@ function PlannerPage() {
                     {canManageTasks && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (confirm("حذف هذا الموعد؟")) remove.mutate(b.id);
-                      }}
+                      onClick={() => setPendingDelete(b)}
                       aria-label="حذف"
                       className="text-muted-foreground transition-colors hover:text-destructive"
                     >
@@ -481,7 +469,7 @@ function PlannerPage() {
             onClick={() => {
               setProjectForm({
                 ...emptyProject,
-                org_unit: profile?.org_unit || profile?.department || "",
+                org_unit: colleagueUnit(profile ?? {}),
                 manager_id: profile?.id ?? null,
               });
               setProjectOpen(true);
@@ -533,6 +521,58 @@ function PlannerPage() {
           )}
         </div>
       </section>
+
+      {pastBlocks.length > 0 && (
+        <section className="panel p-4">
+          <h2 className="text-lg font-bold">مواعيد منتهية ({pastBlocks.length})</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            تبقى في السجل ولا تُحذف إلا بالزر.
+          </p>
+          <ul className="mt-3 space-y-2">
+            {pastBlocks.map((b) => (
+              <li key={b.id} className="flex items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                <span className="min-w-0">
+                  <span className="block font-semibold">{b.title}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {dateOnly(b.event_date)} · {hhmm(b.start_time)}
+                  </span>
+                </span>
+                {canManageTasks && (
+                  <Button size="sm" variant="outline" onClick={() => setPendingDelete(b)}>
+                    حذف
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <Dialog open={Boolean(pendingDelete)} onOpenChange={(next) => !next && setPendingDelete(null)}>
+        <DialogContent dir="rtl">
+          <DialogHeader>
+            <DialogTitle>حذف الموعد؟</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {pendingDelete ? `سيُحذف «${pendingDelete.title}» من المخطط.` : ""}
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPendingDelete(null)}>
+              إلغاء
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!pendingDelete || remove.isPending}
+              onClick={() => {
+                if (!pendingDelete) return;
+                remove.mutate(pendingDelete.id, { onSuccess: () => setPendingDelete(null) });
+              }}
+            >
+              حذف
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent dir="rtl">
@@ -642,7 +682,10 @@ function PlannerPage() {
                 variant="outline"
                 className="text-destructive"
                 onClick={() => {
-                  if (form.id && confirm("حذف هذا الموعد؟")) remove.mutate(form.id);
+                  const current = (blocks.data ?? []).find((b) => b.id === form.id);
+                  if (!current) return;
+                  setOpen(false);
+                  setPendingDelete(current);
                 }}
               >
                 حذف

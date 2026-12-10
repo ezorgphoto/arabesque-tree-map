@@ -22,7 +22,7 @@ export async function notifyEmployees(employeeIds: string[], title: string, mess
     is_read: false,
   }));
   const inserted = await supabase.from("notifications").insert(rows as never);
-  if (inserted.error) {
+  if (inserted.error && /recipient_user_id|schema cache|column/i.test(inserted.error.message)) {
     await supabase.from("notifications").insert({ title, message, is_read: false } as never);
   }
 

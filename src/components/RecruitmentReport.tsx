@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Search, UserRound } from "lucide-react";
 
 import { api, STATUSES, type Employee } from "@/lib/api";
+import { colleagueUnit } from "@/lib/org-unit";
 import { getMbti } from "@/lib/mbti";
 import { parseTagList } from "@/lib/profile-tags";
 import { Badge } from "@/components/ui/badge";
@@ -158,7 +159,7 @@ function RecruitmentRow({ e }: { e: Employee }) {
           </div>
           <div>
             <p className="font-extrabold">{e.full_name}</p>
-            <p className="text-xs text-muted-foreground">{e.org_unit || e.department || "—"}</p>
+            <p className="text-xs text-muted-foreground">{colleagueUnit(e) || "—"}</p>
           </div>
         </div>
       </td>

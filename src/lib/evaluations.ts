@@ -1,5 +1,6 @@
 import { rememberAccessToken, supabase } from "@/integrations/supabase/client";
 import type { Employee, Project, Task } from "@/lib/api";
+import { colleagueUnit } from "@/lib/org-unit";
 import type { HubReport } from "@/lib/reports-hub";
 
 export type DeptEvaluation = {
@@ -86,7 +87,7 @@ export const EVAL_CRITERIA = [
 ];
 
 function unitOf(e: Employee) {
-  return (e.org_unit || e.department || "").trim();
+  return colleagueUnit(e);
 }
 
 function startOfToday() {

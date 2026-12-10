@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Users, Building2, CheckCircle2, Wallet } from "lucide-react";
 import { api, currency, TASK_COLUMNS } from "@/lib/api";
+import { colleagueUnit } from "@/lib/org-unit";
 import { useAuth } from "@/lib/auth";
 import { scheduleApi } from "@/lib/extras";
 
@@ -63,9 +64,7 @@ function MemberHome({ isSupervisor }: { isSupervisor: boolean }) {
         <h1 className="text-3xl font-extrabold">مرحباً {profile?.full_name}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {isSupervisor ? "مشرف القسم — مهام لجنتك وأعضاؤها" : profile?.job_title}
-          {profile?.org_unit || profile?.department
-            ? ` — ${profile?.org_unit || profile?.department}`
-            : ""}
+          {colleagueUnit(profile ?? {}) ? ` — ${colleagueUnit(profile ?? {})}` : ""}
         </p>
       </header>
       {(tasks.error || people.error) && (
@@ -161,7 +160,7 @@ function Dashboard() {
 
   const byDept = Object.entries(
     emp.reduce<Record<string, number>>((acc, e) => {
-      const key = e.org_unit || e.department || "غير محدد";
+      const key = colleagueUnit(e) || "غير محدد";
       acc[key] = (acc[key] ?? 0) + 1;
       return acc;
     }, {}),
@@ -233,7 +232,7 @@ function Dashboard() {
                 <li key={e.id} className="flex items-center justify-between gap-3 py-2">
                   <span className="font-semibold">{e.full_name}</span>
                   <span className="truncate text-muted-foreground">
-                    {e.job_title || e.org_unit || e.department || "عضو"}
+                    {e.job_title || colleagueUnit(e) || "عضو"}
                   </span>
                 </li>
               ))}

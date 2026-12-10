@@ -20,7 +20,9 @@ function arabicAuthError(message: string) {
   const m = message.toLowerCase();
   if (m.includes("invalid login")) return "البريد أو كلمة المرور غير صحيحة";
   if (m.includes("email not confirmed")) return "البريد غير مؤكد بعد. راجع صندوق الوارد أو عطّل تأكيد البريد في سوبربيس";
-  if (m.includes("user already registered")) return "هذا البريد مفعّل مسبقاً. استخدم دخول";
+  if (m.includes("user already registered") || m.includes("signup_rejected")) {
+    return "إذا كان البريد مخوّلاً في بطاقة الزميل سيكتمل التفعيل. وإلا لن يُنشأ الحساب.";
+  }
   if (m.includes("signup is disabled")) return "التسجيل مغلق. اطلب من المسؤول تفعيل حسابك";
   return message;
 }
@@ -42,16 +44,9 @@ function LoginPage() {
     setPending(true);
     try {
       if (mode === "activate") {
-        const allowed = await supabase.rpc("can_activate_account" as never, { p_email: mail } as never);
-        if (allowed.error) throw new Error(allowed.error.message);
-        if (!allowed.data) {
-          toast.error(
-            "هذا البريد غير مسموح له بحساب. الدخول للمسؤول والنائب ومشرف اللجنة فقط، بعد تسجيل البريد في البطاقة.",
-          );
-          return;
-        }
         const { error: upError } = await supabase.auth.signUp({ email: mail, password });
-        if (upError) throw upError;
+        toast.message("إذا كان البريد مخوّلاً في بطاقة الزميل سيكتمل التفعيل. وإلا لن يُنشأ الحساب.");
+        if (upError) return;
       }
       const { error } = await supabase.auth.signInWithPassword({ email: mail, password });
       if (error) throw error;

@@ -34,6 +34,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { NotificationBell } from "@/components/NotificationBell";
 import { AuthProvider, ROLE_LABEL, useAuth } from "@/lib/auth";
+import { colleagueUnit } from "@/lib/org-unit";
 import { AuthSessionSkeleton } from "@/components/auth/AuthSessionSkeleton";
 
 const NAV = [
@@ -242,9 +243,7 @@ function Shell() {
             <p className="truncate text-sm font-extrabold">{profile?.full_name}</p>
             <p className="truncate text-xs text-muted-foreground">
               {role ? ROLE_LABEL[role] : ""}
-              {profile?.org_unit || profile?.department
-                ? ` · ${profile?.org_unit || profile?.department}`
-                : ""}
+              {colleagueUnit(profile ?? {}) ? ` · ${colleagueUnit(profile ?? {})}` : ""}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

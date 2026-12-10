@@ -10,6 +10,7 @@ import { notifyEmployees } from "@/lib/notify";
 import { buildTaskSuggestions } from "@/lib/task-suggestions";
 import { detectWorkloadOverlaps } from "@/lib/task-overlap";
 import { KANBAN_PRIORITIES, priorityBadgeClass, TASK_BOARD_COLUMNS } from "@/features/tasks/constants";
+import { colleagueUnit } from "@/lib/org-unit";
 import { sanitizePlainText, validateTaskPayload } from "@/lib/validation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,14 +97,17 @@ function TasksPage() {
     [employees.data],
   );
 
-  const unitName = (value?: string | null) => (value || "").trim().replace(/\s+/g, " ");
   const me = profile?.id ? empById.get(profile.id) : undefined;
-  const myUnit = unitName(me?.org_unit || me?.department || profile?.org_unit || profile?.department);
+  const myUnit = colleagueUnit({
+    org_unit: me?.org_unit || profile?.org_unit,
+    department: me?.department || profile?.department,
+    job_title: me?.job_title,
+  });
 
   const orgUnits = useMemo(() => {
     const set = new Set<string>();
     for (const e of employees.data ?? []) {
-      const u = unitName(e.org_unit || e.department);
+      const u = colleagueUnit(e);
       if (u) set.add(u);
     }
     return [...set].sort((a, b) => a.localeCompare(b, "ar"));
@@ -123,7 +127,7 @@ function TasksPage() {
     const units = new Set<string>();
     for (const id of involved(t)) {
       const emp = empById.get(id);
-      const unit = unitName(emp?.org_unit || emp?.department);
+        const unit = colleagueUnit(emp ?? {});
       if (unit) units.add(unit);
     }
     return units;
@@ -163,7 +167,7 @@ function TasksPage() {
     const pool =
       isLeadership || !myUnit
         ? employees.data ?? []
-        : (employees.data ?? []).filter((e) => (e.org_unit || e.department || "").trim() === myUnit);
+        : (employees.data ?? []).filter((e) => colleagueUnit(e) === myUnit);
     return buildTaskSuggestions(pool, tasks.data ?? []);
   }, [canManageTasks, isLeadership, myUnit, employees.data, tasks.data]);
 
@@ -222,7 +226,7 @@ function TasksPage() {
     const emp = empById.get(s.employeeId);
     save.mutate({
       title: s.title,
-      description: `${s.description}\n\n(مقترح تلقائي: ${s.reason})`,
+      description: "متابعة مقترحة. تفاصيل الملف تبقى في بطاقة الزميل.",
       status: "todo",
       priority: s.priority,
       assignee: emp?.full_name ?? s.employeeName,
@@ -291,7 +295,7 @@ function TasksPage() {
               <SelectItem value="all">كل الأشخاص</SelectItem>
               {(employees.data ?? [])
                 .filter((e) => {
-                  const unit = unitName(e.org_unit || e.department);
+                  const unit = colleagueUnit(e);
                   if (!isLeadership) return !!myUnit && unit === myUnit;
                   if (view.startsWith("unit:")) return unit === view.slice("unit:".length);
                   return true;
@@ -309,13 +313,13 @@ function TasksPage() {
         </div>
       )}
 
-      {canManageTasks && suggestions.length > 0 && (
-        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
-          <div className="mb-3 flex items-center gap-2">
+      {isLeadership && suggestions.length > 0 && (
+        <details className="rounded-xl border bg-card p-4">
+          <summary className="flex cursor-pointer items-center gap-2 text-sm font-extrabold">
             <Lightbulb className="size-4 text-amber-700" />
-            <h2 className="text-sm font-extrabold">مهام مقترحة حسب تحليل الملفات</h2>
-          </div>
-          <ul className="space-y-2">
+            اقتراحات متابعة ({suggestions.length})
+          </summary>
+          <ul className="mt-3 space-y-2">
             {suggestions.slice(0, 6).map((s) => (
               <li
                 key={s.id}
@@ -323,7 +327,7 @@ function TasksPage() {
               >
                 <div className="min-w-0 flex-1">
                   <p className="font-bold leading-snug">{s.title}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{s.reason} · {s.employeeName}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{s.employeeName}</p>
                 </div>
                 <Button size="sm" variant="outline" disabled={save.isPending} onClick={() => acceptSuggestion(s)}>
                   اعتماد كمهمة
@@ -331,7 +335,7 @@ function TasksPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
 
       {canManageTasks && overlaps.length > 0 && (

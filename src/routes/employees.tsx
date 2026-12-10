@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ClipboardList, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { api, STATUSES, TASK_COLUMNS, type Employee } from "@/lib/api";
+import { colleagueUnit } from "@/lib/org-unit";
 import { RecruitmentReport } from "@/components/RecruitmentReport";
 import { ROLE_LABEL, useAuth } from "@/lib/auth";
 import { listReports, formatDate } from "@/lib/reports-hub";
@@ -255,7 +256,7 @@ function EmployeesPage() {
         </div>
         <ul className="divide-y">
           {rows.map((e) => {
-            const unit = e.org_unit || e.department;
+            const unit = colleagueUnit(e);
             const role = e.app_role && e.app_role in ROLE_LABEL ? ROLE_LABEL[e.app_role] : null;
             const mbti = getMbti(e.personality_type);
             return (
@@ -388,7 +389,7 @@ function EmployeesPage() {
                 placeholder="اللوجستي والمالي"
               />
               <datalist id="colleague-units">
-                {[...new Set((employees.data ?? []).map((row) => (row.org_unit || row.department || "").trim()).filter(Boolean))].map(
+                {[...new Set((employees.data ?? []).map((row) => colleagueUnit(row)).filter(Boolean))].map(
                   (name) => (
                     <option key={name} value={name} />
                   ),
