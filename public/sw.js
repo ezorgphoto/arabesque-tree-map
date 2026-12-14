@@ -23,18 +23,23 @@ self.addEventListener("push", (event) => {
       badge: "/icon-192.png",
       dir: "rtl",
       lang: "ar",
+      data: { url: typeof data.url === "string" && data.url.startsWith("/") ? data.url : "/" },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || "/";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ("focus" in client) return client.focus();
+        if ("focus" in client) {
+          if ("navigate" in client && target !== "/") client.navigate(target).catch(() => {});
+          return client.focus();
+        }
       }
-      if (self.clients.openWindow) return self.clients.openWindow("/");
+      if (self.clients.openWindow) return self.clients.openWindow(target);
     }),
   );
 });

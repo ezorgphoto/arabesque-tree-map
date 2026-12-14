@@ -34,6 +34,7 @@ import { api, PROJECT_STATUSES, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { colleagueUnit } from "@/lib/org-unit";
 import { notifyAllAccounts, notifyEmployees } from "@/lib/notify";
+import { blocksOnDate, dateOnly, isoDate } from "@/lib/planner-dates";
 
 export const Route = createFileRoute("/planner")({
   component: PlannerPage,
@@ -73,10 +74,6 @@ const VIEW_LABELS: { key: PlannerView; label: string }[] = [
   { key: "year", label: "سنة" },
 ];
 
-const isoDate = (d: Date) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-
-const dateOnly = (value?: string | null) => (value ? value.slice(0, 10) : "");
 
 type BlockForm = Partial<ScheduleBlock> & { repeats_weekly?: boolean };
 
@@ -259,10 +256,6 @@ function PlannerPage() {
   };
 
   const weeklyBlocks = useMemo(() => all.filter((b) => !b.event_date), [all]);
-  const datedBlocks = useMemo(
-    () => all.filter((b) => Boolean(dateOnly(b.event_date))),
-    [all],
-  );
 
   const blockAt = (day: number, hour: number) =>
     weeklyBlocks.find((b) => {
@@ -438,7 +431,7 @@ function PlannerPage() {
         <MonthView
           cursor={cursor}
           setCursor={setCursor}
-          blocks={datedBlocks}
+          blocks={all}
           onEdit={openEdit}
           onNew={(date) => openSlot(date.getDay(), 9, isoDate(date))}
         />
@@ -447,7 +440,7 @@ function PlannerPage() {
       {view === "year" && (
         <YearView
           year={cursor.getFullYear()}
-          blocks={datedBlocks}
+          blocks={all}
           setYear={(y) => setCursor(new Date(y, cursor.getMonth(), 1))}
           openMonth={(m) => {
             setCursor(new Date(cursor.getFullYear(), m, 1));
@@ -594,7 +587,7 @@ function PlannerPage() {
                 <div>
                   <p className="text-sm font-bold">يتكرر كل أسبوع</p>
                   <p className="text-[11px] text-muted-foreground">
-                    أوقف التكرار ليظهر الموعد في تاريخ واحد فقط داخل الشهر والسنة.
+                    مع التكرار يظهر في نفس اليوم من كل أسبوع داخل الشهر والسنة، وبدونه يظهر في التاريخ المحدد فقط.
                   </p>
                 </div>
                 <input
@@ -798,11 +791,6 @@ function PlannerPage() {
   );
 }
 
-function blocksOnDate(blocks: ScheduleBlock[], date: Date) {
-  const key = isoDate(date);
-  return blocks.filter((b) => dateOnly(b.event_date) === key);
-}
-
 function MonthView({
   cursor,
   setCursor,
@@ -886,7 +874,7 @@ function MonthView({
           .filter((date): date is Date => Boolean(date))
           .flatMap((date) => blocksOnDate(blocks, date).map((b) => ({ date, b })))
           .map(({ date, b }) => (
-            <li key={b.id}>
+            <li key={`${b.id}-${isoDate(date)}`}>
               <button
                 type="button"
                 onClick={() => onEdit(b)}

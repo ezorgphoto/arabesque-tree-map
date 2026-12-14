@@ -1,35 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { api, TASK_COLUMNS } from "@/lib/api";
 import { colleagueUnit } from "@/lib/org-unit";
 import { useAuth } from "@/lib/auth";
-import { supabase } from "@/integrations/supabase/client";
 import { listReports } from "@/lib/reports-hub";
 import { DEPARTMENT_LABELS } from "@/lib/report-templates";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-
-type FundRow = {
-  id: string;
-  org_unit: string;
-  direction: "in" | "out";
-  category: "cash" | "logistics";
-  amount: number;
-  title: string;
-  note: string;
-  created_at: string;
-};
+import { FinancePanel } from "@/components/finance/FinancePanel";
 
 export const Route = createFileRoute("/committees")({
   component: CommitteesPage,
@@ -40,17 +19,8 @@ export const Route = createFileRoute("/committees")({
 
 function CommitteesPage() {
   const { profile, isLeadership, canManageTasks } = useAuth();
-  const qc = useQueryClient();
   const myUnit = colleagueUnit(profile ?? {});
   const [picked, setPicked] = useState("");
-  const [form, setForm] = useState({
-    title: "",
-    amount: "",
-    direction: "in" as "in" | "out",
-    category: "cash" as "cash" | "logistics",
-    note: "",
-  });
-
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects.list });
@@ -70,19 +40,6 @@ function CommitteesPage() {
   const current = visibleCommittees.find((c) => c.id === picked) ?? visibleCommittees[0];
   const active = current?.label ?? "";
   const financeUnit = /مالي|لوجست/.test(active.replace(/\s/g, ""));
-  const fund = useQuery({
-    queryKey: ["fund_entries", active],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("fund_entries")
-        .select("*")
-        .eq("org_unit", active)
-        .order("created_at", { ascending: false });
-      if (error) throw new Error(error.message);
-      return (data ?? []) as FundRow[];
-    },
-    enabled: financeUnit,
-  });
   const people = (employees.data ?? []).filter((e) => {
     const unit = colleagueUnit(e);
     return !!active && unit === active;
@@ -96,33 +53,6 @@ function CommitteesPage() {
   const unitReports = (reports.data ?? []).filter((r) =>
     peopleIds.has(r.employee_id ?? "") || (DEPARTMENT_LABELS[r.department_type] ?? "").includes(active),
   );
-
-  const cashIn = (fund.data ?? []).filter((f) => f.category === "cash" && f.direction === "in").reduce((s, f) => s + Number(f.amount), 0);
-  const cashOut = (fund.data ?? []).filter((f) => f.category === "cash" && f.direction === "out").reduce((s, f) => s + Number(f.amount), 0);
-  const logistics = (fund.data ?? []).filter((f) => f.category === "logistics" && f.direction === "in").reduce((s, f) => s + Number(f.amount), 0)
-    - (fund.data ?? []).filter((f) => f.category === "logistics" && f.direction === "out").reduce((s, f) => s + Number(f.amount), 0);
-
-  const addFund = useMutation({
-    mutationFn: async () => {
-      if (!financeUnit) throw new Error("الصندوق خاص بقسم اللوجستي والمالي");
-      const { error } = await supabase.from("fund_entries").insert({
-        org_unit: active,
-        direction: form.direction,
-        category: form.category,
-        amount: Number(form.amount) || 0,
-        title: form.title.trim(),
-        note: form.note.trim(),
-        created_by: profile?.id ?? null,
-      } as never);
-      if (error) throw new Error(error.message);
-    },
-    onSuccess: () => {
-      setForm({ title: "", amount: "", direction: "in", category: "cash", note: "" });
-      void qc.invalidateQueries({ queryKey: ["fund_entries", active] });
-      toast.success("سُجّلت الحركة");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   return (
     <div className="space-y-5">
@@ -159,11 +89,9 @@ function CommitteesPage() {
         </p>
       )}
 
-      <div className={`grid gap-3 sm:grid-cols-2 ${financeUnit ? "xl:grid-cols-4" : ""}`}>
+      <div className="grid gap-3 sm:grid-cols-2">
         <Card label="الأعضاء" value={String(people.length)} />
         <Card label="مهام منجزة / مسندة" value={`${done} / ${unitTasks.length}`} />
-        {financeUnit && <Card label="رصيد الصندوق" value={String(cashIn - cashOut)} />}
-        {financeUnit && <Card label="لوجستيات متوفرة" value={String(logistics)} />}
       </div>
 
       <section className="panel p-4">
@@ -211,57 +139,9 @@ function CommitteesPage() {
         </ul>
       </section>
 
-      {financeUnit && <section className="panel space-y-3 p-4">
-        <h2 className="font-extrabold">الصندوق واللوجستيات</h2>
-        <p className="text-xs text-muted-foreground">وارد {cashIn} · صادر {cashOut}</p>
-        {canManageTasks && (
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <Label>البيان</Label>
-              <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-            </div>
-            <div>
-              <Label>المبلغ / الكمية</Label>
-              <Input type="number" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
-            </div>
-            <div>
-              <Label>النوع</Label>
-              <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v as "cash" | "logistics" })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent dir="rtl">
-                  <SelectItem value="cash">نقدي</SelectItem>
-                  <SelectItem value="logistics">لوجستي</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label>الحركة</Label>
-              <Select value={form.direction} onValueChange={(v) => setForm({ ...form, direction: v as "in" | "out" })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent dir="rtl">
-                  <SelectItem value="in">وارد / متوفر</SelectItem>
-                  <SelectItem value="out">صادر / مستهلك</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="sm:col-span-2">
-              <Button disabled={!form.title.trim() || addFund.isPending} onClick={() => addFund.mutate()}>
-                تسجيل الحركة
-              </Button>
-            </div>
-          </div>
-        )}
-        <ul className="space-y-1 text-sm">
-          {(fund.data ?? []).slice(0, 15).map((f) => (
-            <li key={f.id} className="flex justify-between gap-2">
-              <span>{f.title} · {f.category === "cash" ? "نقد" : "لوجستي"}</span>
-              <span className={f.direction === "in" ? "text-emerald-700" : "text-destructive"}>
-                {f.direction === "in" ? "+" : "−"}{f.amount}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>}
+      {financeUnit && active && (
+        <FinancePanel unit={active} canEdit={canManageTasks} userId={profile?.id ?? null} />
+      )}
     </div>
   );
 }
