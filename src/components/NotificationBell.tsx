@@ -18,7 +18,7 @@ import {
   scheduleTodayReminders,
   showLocalNotification,
 } from "@/lib/reminders";
-import { getVapidPublicKey, registerPushSubscription } from "@/lib/push";
+import { getVapidPublicKey, registerPushSubscription, testServerPush } from "@/lib/push";
 
 export function NotificationBell() {
   const qc = useQueryClient();
@@ -92,6 +92,10 @@ export function NotificationBell() {
         "تعذّر عرض الإشعار. على الجوال: افتح التطبيق من أيقونة الشاشة الرئيسية واسمح بالإشعارات من إعدادات النظام.",
       );
     }
+    // الاختبار أعلاه محلي فقط؛ هذا يختبر الإرسال الحقيقي من الخادم (نفس مسار الرسائل والمهام).
+    const server = await testServerPush();
+    if (server.ok) toast.success(server.message);
+    else toast.error(`إشعار الخادم: ${server.message}`, { duration: 15000 });
   };
 
   const items = list.data ?? [];
