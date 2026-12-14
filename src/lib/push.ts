@@ -102,3 +102,47 @@ export async function registerPushSubscription(): Promise<{
     };
   }
 }
+
+/** يرسل إشعار Push حقيقياً من الخادم إلى حسابك ويعيد شرحاً واضحاً لما حدث. */
+export async function testServerPush(): Promise<{ ok: boolean; message: string }> {
+  if (!getVapidPublicKey()) {
+    return { ok: false, message: "مفتاح VAPID غير مضبوط في Vercel (VITE_VAPID_PUBLIC_KEY)" };
+  }
+  const { data: userData } = await supabase.auth.getUser();
+  const me = userData.user?.id;
+  if (!me) return { ok: false, message: "لا توجد جلسة دخول" };
+
+  const reg = await registerPushSubscription();
+  if (!reg.ok) return { ok: false, message: `تعذّر تسجيل الجهاز: ${reg.reason ?? "سبب غير معروف"}` };
+
+  const res = await supabase.functions.invoke("send-reminders", {
+    body: {
+      userIds: [me],
+      title: "اختبار الإشعارات",
+      body: "إن وصلك هذا وأنت خارج التطبيق فالإشعارات تعمل.",
+    },
+  });
+  if (res.error) {
+    const status = (res.error as { context?: { status?: number } }).context?.status;
+    return {
+      ok: false,
+      message: `رفض الخادم الطلب (رمز ${status ?? "غير معروف"}). تأكد أنك نشرت آخر نسخة من الدالة send-reminders.`,
+    };
+  }
+  const d = (res.data ?? {}) as {
+    sent?: number;
+    devices?: number;
+    reason?: string;
+    error?: string;
+    errors?: string[];
+  };
+  if (d.error) return { ok: false, message: `خطأ من الخادم: ${d.error}` };
+  if (d.reason === "no registered devices") {
+    return { ok: false, message: "الخادم لا يجد أي جهاز مرتبط بحسابك في جدول push_subscriptions" };
+  }
+  if (d.errors?.length) {
+    return { ok: false, message: `رفضت خدمة الإشعارات الإرسال: ${d.errors[0]}` };
+  }
+  if (!d.sent) return { ok: false, message: "لم يُرسل أي إشعار" };
+  return { ok: true, message: `أُرسل إشعار حقيقي إلى ${d.sent} جهاز. أغلق التطبيق وانتظر ثوانٍ.` };
+}
