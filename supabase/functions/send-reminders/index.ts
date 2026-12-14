@@ -23,6 +23,10 @@ Deno.serve(async (req) => {
 
   const userIds = (body?.userIds ?? []).filter(Boolean);
   if (userIds.length && body?.title) {
+    // الإرسال الموجّه يتطلب مستخدماً مسجّلاً (وليس المفتاح العام anon فقط).
+    const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const { data: caller } = jwt ? await supabase.auth.getUser(jwt) : { data: { user: null } };
+    if (!caller.user) return json({ error: "unauthorized" }, 401);
     const result = await deliverToUsers(
       supabase,
       userIds,
@@ -242,14 +246,10 @@ async function deliverToUsers(
     .from("push_subscriptions")
     .select("id, endpoint, p256dh, auth, user_id")
     .in("user_id", userIds);
-  let devices = targeted.error ? [] : (targeted.data ?? []);
-  let fallback = false;
-  if (!devices.length) {
-    const all = await supabase.from("push_subscriptions").select("id, endpoint, p256dh, auth");
-    if (all.error) return { error: all.error.message, sent: 0 };
-    devices = all.data ?? [];
-    fallback = true;
-  }
+  if (targeted.error) return { error: targeted.error.message, sent: 0 };
+  // لا نرجع إلى "كل الأجهزة" أبداً: نص الرسالة خاص بالمستلمين فقط.
+  const devices = targeted.data ?? [];
+  const fallback = false;
   if (!devices.length) return { sent: 0, reason: "no registered devices", recipients: userIds.length };
 
   const text = JSON.stringify({ title: title.slice(0, 120), body: message.slice(0, 240), url: "/" });
