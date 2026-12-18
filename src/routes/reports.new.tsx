@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { DEPARTMENTS, getDepartment } from "@/lib/report-templates";
 import { api } from "@/lib/api";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import {
   attachmentUrl,
   createReport,
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/reports/new")({
 });
 
 function NewReportPage() {
+  const { profile, isCentralAdmin } = useAuth();
   const { id } = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -202,7 +204,7 @@ function NewReportPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="none">بدون موظف محدد</SelectItem>
-                {(employees.data ?? []).map((e) => (
+                {(employees.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e)).map((e) => (
                   <SelectItem key={e.id} value={e.id}>
                     {e.full_name}
                   </SelectItem>

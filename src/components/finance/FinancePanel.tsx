@@ -82,10 +82,12 @@ const monthLabel = (key: string) => {
 
 export function FinancePanel({
   unit,
+  branchId,
   canEdit,
   userId,
 }: {
   unit: string;
+  branchId?: string | null;
   canEdit: boolean;
   userId: string | null;
 }) {
@@ -94,15 +96,17 @@ export function FinancePanel({
   const [form, setForm] = useState<FormState>(emptyForm);
   const [pendingDelete, setPendingDelete] = useState<FundEntry | null>(null);
 
-  const key = ["fund_entries", unit];
+  const key = ["fund_entries", unit, branchId ?? "all"];
   const entries = useQuery({
     queryKey: key,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from("fund_entries" as never)
         .select("*")
         .eq("org_unit", unit)
         .order("created_at", { ascending: false });
+      if (branchId) query = query.eq("branch_id", branchId);
+      const { data, error } = await query;
       if (error) throw new Error(error.message);
       return (data ?? []) as unknown as FundEntry[];
     },
@@ -140,6 +144,7 @@ export function FinancePanel({
         throw new Error("المبلغ يجب أن يكون أكبر من صفر");
       const row = {
         org_unit: unit,
+        branch_id: branchId ?? null,
         direction: f.direction,
         category: f.category,
         amount,
@@ -371,7 +376,7 @@ export function FinancePanel({
       )}
 
       <div className="panel overflow-x-auto p-4">
-        <h3 className="mb-2 text-sm font-extrabold">سجل الحركات ({sorted.length})</h3>
+        <h3 className="mb-2 text-sm font-extrabold">كشف الصندوق ({sorted.length})</h3>
         <table className="w-full min-w-[560px] text-sm">
           <thead>
             <tr className="border-b text-right text-xs text-muted-foreground">

@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { isCentralAdminName } from "@/lib/auth";
 import { showLocalNotification } from "@/lib/reminders";
 
 /** إشعار داخل التطبيق + محاولة Push للجهاز حتى لو كان التطبيق مغلقاً. */
@@ -39,6 +40,14 @@ export async function notifyEmployees(employeeIds: string[], title: string, mess
 }
 
 export async function notifyAllAccounts(title: string, message: string) {
-  const { data } = await supabase.from("employees").select("id").not("user_id", "is", null);
-  await notifyEmployees((data ?? []).map((row) => row.id), title, message);
+  const userId = (await supabase.auth.getUser()).data.user?.id;
+  const me = userId
+    ? await supabase.from("employees").select("branch_id, full_name").eq("user_id", userId).maybeSingle()
+    : { data: null };
+  const { data } = await supabase.from("employees").select("id, branch_id").not("user_id", "is", null);
+  const central = isCentralAdminName(me.data?.full_name);
+  const ids = (data ?? [])
+    .filter((row) => central || (me.data?.branch_id && row.branch_id === me.data.branch_id))
+    .map((row) => row.id);
+  await notifyEmployees(ids, title, message);
 }

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { AlertTriangle, CalendarDays, Lightbulb, Plus, Trash2, User } from "lucide-react";
 import { api, PRIORITIES, type Task } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { notifyEmployees } from "@/lib/notify";
 import { buildTaskSuggestions } from "@/lib/task-suggestions";
@@ -54,7 +54,7 @@ const empty: Partial<Task> = {
 };
 
 function TasksPage() {
-  const { isLeadership, profile, canManageTasks } = useAuth();
+  const { isLeadership, isCentralAdmin, profile, canManageTasks } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Partial<Task>>(empty);
@@ -91,10 +91,14 @@ function TasksPage() {
     void qc.invalidateQueries({ queryKey: ["task_assignees"] });
   };
 
-  const empById = useMemo(() => new Map((employees.data ?? []).map((e) => [e.id, e])), [employees.data]);
+  const branchStaff = useMemo(
+    () => (employees.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e)),
+    [employees.data, profile, isCentralAdmin],
+  );
+  const empById = useMemo(() => new Map(branchStaff.map((e) => [e.id, e])), [branchStaff]);
   const empByName = useMemo(
-    () => new Map((employees.data ?? []).map((e) => [(e.full_name || "").trim(), e])),
-    [employees.data],
+    () => new Map(branchStaff.map((e) => [(e.full_name || "").trim(), e])),
+    [branchStaff],
   );
 
   const me = profile?.id ? empById.get(profile.id) : undefined;
@@ -106,12 +110,12 @@ function TasksPage() {
 
   const orgUnits = useMemo(() => {
     const set = new Set<string>();
-    for (const e of employees.data ?? []) {
+    for (const e of branchStaff) {
       const u = colleagueUnit(e);
       if (u) set.add(u);
     }
     return [...set].sort((a, b) => a.localeCompare(b, "ar"));
-  }, [employees.data]);
+  }, [branchStaff]);
 
   const involved = (t: Task) => {
     const ids = new Set<string>();
@@ -142,7 +146,13 @@ function TasksPage() {
   };
 
   const all = useMemo(() => {
-    let list = tasks.data ?? [];
+    const staffIds = new Set(branchStaff.map((e) => e.id));
+    let list = (tasks.data ?? []).filter((t) => {
+      if (isCentralAdmin) return true;
+      const ids = involved(t);
+      if ([...ids].some((id) => staffIds.has(id))) return true;
+      return branchStaff.some((e) => (e.full_name || "").trim() === (t.assignee || "").trim());
+    });
     if (!isLeadership) {
       list = myUnit ? list.filter((t) => unitsOf(t).has(myUnit)) : list.filter(isMine);
     } else if (view === "mine") {
@@ -160,21 +170,21 @@ function TasksPage() {
       );
     }
     return list;
-  }, [tasks.data, links.data, view, personFilter, profile, myUnit, isLeadership, empById, empByName]);
+  }, [tasks.data, links.data, view, personFilter, profile, myUnit, isLeadership, isCentralAdmin, empById, empByName, branchStaff]);
 
   const suggestions = useMemo(() => {
     if (!canManageTasks) return [];
     const pool =
       isLeadership || !myUnit
-        ? employees.data ?? []
-        : (employees.data ?? []).filter((e) => colleagueUnit(e) === myUnit);
+        ? branchStaff
+        : branchStaff.filter((e) => colleagueUnit(e) === myUnit);
     return buildTaskSuggestions(pool, tasks.data ?? []);
-  }, [canManageTasks, isLeadership, myUnit, employees.data, tasks.data]);
+  }, [canManageTasks, isLeadership, myUnit, branchStaff, tasks.data]);
 
   const overlaps = useMemo(() => {
     if (!canManageTasks) return [];
-    return detectWorkloadOverlaps(tasks.data ?? [], projects.data ?? [], employees.data ?? []);
-  }, [canManageTasks, tasks.data, projects.data, employees.data]);
+    return detectWorkloadOverlaps(tasks.data ?? [], projects.data ?? [], branchStaff);
+  }, [canManageTasks, tasks.data, projects.data, branchStaff]);
 
   const save = useMutation({
     mutationFn: async (payload: Partial<Task>) => {
@@ -293,7 +303,7 @@ function TasksPage() {
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectItem value="all">كل الأشخاص</SelectItem>
-              {(employees.data ?? [])
+              {branchStaff
                 .filter((e) => {
                   const unit = colleagueUnit(e);
                   if (!isLeadership) return !!myUnit && unit === myUnit;
@@ -532,7 +542,7 @@ function TasksPage() {
                   <Select
                     value={form.assignee_id ?? "none"}
                     onValueChange={(v) => {
-                      const emp = (employees.data ?? []).find((e) => e.id === v);
+                      const emp = branchStaff.find((e) => e.id === v);
                       setForm({
                         ...form,
                         assignee_id: v === "none" ? null : v,
@@ -545,7 +555,7 @@ function TasksPage() {
                     </SelectTrigger>
                     <SelectContent dir="rtl">
                       <SelectItem value="none">غير محدد</SelectItem>
-                      {(employees.data ?? []).map((e) => (
+                      {branchStaff.map((e) => (
                         <SelectItem key={e.id} value={e.id}>
                           {e.full_name}
                         </SelectItem>
@@ -560,7 +570,7 @@ function TasksPage() {
                 <div className="sm:col-span-2">
                   <Label>إسناد إضافي (أكثر من شخص أو قسم)</Label>
                   <div className="mt-2 flex max-h-36 flex-wrap gap-2 overflow-y-auto rounded-md border p-2">
-                    {(employees.data ?? []).map((e) => {
+                    {branchStaff.map((e) => {
                       const active = extraIds.includes(e.id) || form.assignee_id === e.id;
                       return (
                         <button

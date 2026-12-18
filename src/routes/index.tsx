@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Users, Building2, CheckCircle2, Wallet } from "lucide-react";
 import { api, currency, TASK_COLUMNS } from "@/lib/api";
 import { colleagueUnit } from "@/lib/org-unit";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { scheduleApi } from "@/lib/extras";
 
 export const Route = createFileRoute("/")({
@@ -55,7 +55,7 @@ function MemberHome({ isSupervisor }: { isSupervisor: boolean }) {
   const schedule = useQuery({ queryKey: ["weekly_schedule"], queryFn: scheduleApi.list });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects.list });
   const tk = tasks.data ?? [];
-  const mates = (people.data ?? []).filter((e) => e.id !== profile?.id);
+  const mates = (people.data ?? []).filter((e) => e.id !== profile?.id && inMyBranch(profile, false, e));
   const open = tk.filter((t) => t.status !== "done").length;
 
   return (
@@ -145,14 +145,18 @@ function MemberHome({ isSupervisor }: { isSupervisor: boolean }) {
 }
 
 function Dashboard() {
+  const { profile, isCentralAdmin } = useAuth();
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
   const branches = useQuery({ queryKey: ["branches"], queryFn: api.branches.list });
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects.list });
 
-  const emp = employees.data ?? [];
-  const br = branches.data ?? [];
-  const tk = tasks.data ?? [];
+  const emp = (employees.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e));
+  const branchIds = new Set(emp.map((e) => e.id));
+  const br = (branches.data ?? []).filter((b) => isCentralAdmin || b.id === profile?.branch_id);
+  const tk = (tasks.data ?? []).filter(
+    (t) => isCentralAdmin || branchIds.has(t.assignee_id ?? "") || emp.some((e) => e.full_name === t.assignee),
+  );
   const fetchError = employees.error ?? branches.error ?? tasks.error;
 
   const payroll = emp.reduce((s, e) => s + Number(e.salary), 0);

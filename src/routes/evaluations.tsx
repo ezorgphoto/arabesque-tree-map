@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { ClipboardCheck, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { listReports } from "@/lib/reports-hub";
 import {
   autoEvidenceLine,
@@ -68,7 +68,7 @@ const emptyForm = (): EvalForm => ({
 });
 
 function EvaluationsPage() {
-  const { profile, canManageTasks } = useAuth();
+  const { profile, isCentralAdmin, canManageTasks } = useAuth();
   const canEdit = canManageEvaluations(profile);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -101,9 +101,10 @@ function EvaluationsPage() {
     enabled: !!profile && canManageTasks,
   });
 
+  const branchStaff = (employees.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e));
   const orgUnits = useMemo(
-    () => collectOrgUnits(employees.data ?? [], projects.data ?? []),
-    [employees.data, projects.data],
+    () => collectOrgUnits(branchStaff, projects.data ?? []),
+    [branchStaff, projects.data],
   );
 
   const autoByUnit = useMemo(() => {
@@ -113,7 +114,7 @@ function EvaluationsPage() {
         u,
         computeDeptAutoMetrics(
           u,
-          employees.data ?? [],
+          branchStaff,
           tasks.data ?? [],
           reports.data ?? [],
           projects.data ?? [],
@@ -121,18 +122,18 @@ function EvaluationsPage() {
       );
     }
     return map;
-  }, [orgUnits, employees.data, tasks.data, reports.data, projects.data]);
+  }, [orgUnits, branchStaff, tasks.data, reports.data, projects.data]);
 
   const liveAuto = useMemo(() => {
     if (!form.org_unit.trim()) return null;
     return computeDeptAutoMetrics(
       form.org_unit,
-      employees.data ?? [],
+      branchStaff,
       tasks.data ?? [],
       reports.data ?? [],
       projects.data ?? [],
     );
-  }, [form.org_unit, employees.data, tasks.data, reports.data, projects.data]);
+  }, [form.org_unit, branchStaff, tasks.data, reports.data, projects.data]);
 
   // عند تغيير القسم أو تغيّر البيانات: املأ الحقول غير المعدّلة يدوياً من التلقائي
   useEffect(() => {
@@ -151,10 +152,12 @@ function EvaluationsPage() {
   }, [liveAuto, open]);
 
   const rows = useMemo(() => {
-    const all = list.data ?? [];
+    const all = (list.data ?? []).filter(
+      (e) => isCentralAdmin || !e.branch_id || e.branch_id === profile?.branch_id,
+    );
     if (unitFilter === "all") return all;
     return all.filter((e) => e.org_unit === unitFilter);
-  }, [list.data, unitFilter]);
+  }, [list.data, unitFilter, isCentralAdmin, profile?.branch_id]);
 
   const save = useMutation({
     mutationFn: async (payload: EvalForm) => {
@@ -172,6 +175,7 @@ function EvaluationsPage() {
         notes: [payload.notes.trim(), autoNote].filter(Boolean).join("\n"),
         evaluator_id: profile?.id ?? null,
         evaluator_name: profile?.full_name ?? "",
+        branch_id: profile?.branch_id ?? null,
       };
       if (payload.id) return evaluationsApi.update(payload.id, body);
       return evaluationsApi.create(body);
@@ -214,7 +218,7 @@ function EvaluationsPage() {
     const auto = u
       ? computeDeptAutoMetrics(
           u,
-          employees.data ?? [],
+          branchStaff,
           tasks.data ?? [],
           reports.data ?? [],
           projects.data ?? [],

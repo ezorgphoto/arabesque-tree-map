@@ -226,8 +226,11 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function Shell() {
-  const { profile, role, signOut } = useAuth();
-  const items = NAV.filter((item) => role && item.roles.includes(role));
+  const { profile, role, signOut, isCentralAdmin } = useAuth();
+  const items = NAV.filter((item) => {
+    if (item.to === "/command" || item.to === "/permissions") return isCentralAdmin;
+    return Boolean(role && item.roles.includes(role));
+  });
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const mainRef = useRef<HTMLElement>(null);
   const scrollByPath = useRef<Record<string, number>>({});

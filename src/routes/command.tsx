@@ -69,7 +69,7 @@ type Tab = "brief" | "news" | "topo" | "war" | "warAi" | "env";
 type ChatMsg = { id: string; role: "user" | "assistant"; content: string };
 
 function CommandRoomPage() {
-  const { isManager } = useAuth();
+  const { isCentralAdmin } = useAuth();
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>("brief");
   const [state, setState] = useState<CommandRoomState>(emptyCommandRoom());
@@ -126,7 +126,7 @@ function CommandRoomPage() {
     return () => window.clearTimeout(t);
   }, [state, ready]);
 
-  if (!isManager) return <Navigate to="/" />;
+  if (!isCentralAdmin) return <Navigate to="/" />;
 
   const units = state.units ?? [];
   const arrows = state.arrows ?? [];

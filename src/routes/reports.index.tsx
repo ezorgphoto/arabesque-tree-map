@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/select";
 import { DEPARTMENTS, DEPARTMENT_LABELS, getDepartment } from "@/lib/report-templates";
 import { api } from "@/lib/api";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { attachmentUrl, deleteReport, formatDate, listReports } from "@/lib/reports-hub";
 
 export const Route = createFileRoute("/reports/")({
@@ -69,6 +70,7 @@ const CHART_COLORS = [
 ];
 
 function ReportsDashboard() {
+  const { profile, isCentralAdmin } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [search, setSearch] = useState("");
@@ -77,8 +79,13 @@ function ReportsDashboard() {
   const [openRow, setOpenRow] = useState<string | null>(null);
 
   const reports = useQuery({ queryKey: ["reports"], queryFn: listReports });
-  const rows = reports.data ?? [];
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
+  const staffIds = new Set(
+    (employees.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e)).map((e) => e.id),
+  );
+  const rows = (reports.data ?? []).filter(
+    (r) => isCentralAdmin || !r.employee_id || staffIds.has(r.employee_id),
+  );
   const empName = (id?: string | null) =>
     (id && employees.data?.find((e) => e.id === id)?.full_name) || null;
 

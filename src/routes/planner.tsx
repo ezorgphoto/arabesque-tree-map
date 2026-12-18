@@ -31,7 +31,7 @@ import {
   type ScheduleBlock,
 } from "@/lib/extras";
 import { api, PROJECT_STATUSES, type Project } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { colleagueUnit } from "@/lib/org-unit";
 import { notifyAllAccounts, notifyEmployees } from "@/lib/notify";
 import { blocksOnDate, dateOnly, isoDate } from "@/lib/planner-dates";
@@ -118,7 +118,7 @@ function monthMatrix(year: number, month: number): (Date | null)[] {
 }
 
 function PlannerPage() {
-  const { profile, isLeadership, isSupervisor, canManageTasks } = useAuth();
+  const { profile, isLeadership, isSupervisor, isCentralAdmin, canManageTasks } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<BlockForm>(emptyBlock(0, 8));
@@ -153,20 +153,35 @@ function PlannerPage() {
   });
   const invalidate = () => qc.invalidateQueries({ queryKey: ["weekly_schedule"] });
   const [pendingDelete, setPendingDelete] = useState<ScheduleBlock | null>(null);
+  const all = (blocks.data ?? []).filter(
+    (b) => isCentralAdmin || !b.branch_id || b.branch_id === profile?.branch_id,
+  );
   const pastBlocks = useMemo(() => {
     const today = isoDate(new Date());
-    return (blocks.data ?? []).filter((b) => {
+    return all.filter((b) => {
       const day = dateOnly(b.event_date);
       return Boolean(day) && day < today;
     });
-  }, [blocks.data]);
-  const roots = useMemo(() => (projects.data ?? []).filter((p) => !p.parent_id), [projects.data]);
+  }, [all]);
+  const branchPeople = (people.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e));
+  const branchStaffIds = new Set(branchPeople.map((e) => e.id));
+  const roots = useMemo(
+    () =>
+      (projects.data ?? []).filter(
+        (p) =>
+          !p.parent_id &&
+          (isCentralAdmin ||
+            branchStaffIds.has(p.manager_id ?? "") ||
+            branchStaffIds.has(p.created_by ?? "")),
+      ),
+    [projects.data, isCentralAdmin, people.data, profile, isCentralAdmin],
+  );
   const canDeleteProject = (p: Project) =>
     isLeadership || p.created_by === profile?.id || p.manager_id === profile?.id;
 
   const saveProject = useMutation({
     mutationFn: async (row: Partial<Project>) => {
-      const person = (people.data ?? []).find((e) => e.id === row.manager_id);
+      const person = branchPeople.find((e) => e.id === row.manager_id);
       const created = (await api.projects.create({
         ...row,
         created_by: profile?.id,
@@ -213,7 +228,7 @@ function PlannerPage() {
     mutationFn: async (payload: BlockForm) => {
       const { id, created_at, repeats_weekly, ...rest } = payload;
       const eventDate = repeats_weekly ? null : dateOnly(rest.event_date) || null;
-      const row = { ...rest, event_date: eventDate };
+      const row = { ...rest, event_date: eventDate, branch_id: rest.branch_id ?? profile?.branch_id ?? null };
       const saved = id ? await scheduleApi.update(id, row) : await scheduleApi.create(row);
       await notifyAllAccounts("تحديث في المخطط", row.title ?? "موعد");
       return saved;
@@ -235,8 +250,6 @@ function PlannerPage() {
     },
     onError: (e: Error) => toast.error(e.message),
   });
-
-  const all = blocks.data ?? [];
 
   const openSlot = (day: number, hour: number, eventDate: string | null = null) => {
     if (!canManageTasks) return;
@@ -765,7 +778,7 @@ function PlannerPage() {
                 </SelectTrigger>
                 <SelectContent dir="rtl">
                   <SelectItem value="none">بدون إسناد بعد</SelectItem>
-                  {(people.data ?? []).map((e) => (
+                  {branchPeople.map((e) => (
                     <SelectItem key={e.id} value={e.id}>
                       {e.full_name}
                     </SelectItem>

@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 
 import { api, PROJECT_STATUSES, type Project } from "@/lib/api";
 import { DEP_TYPE_LABEL, projectDepsApi, type DepType } from "@/lib/project-deps";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { ProjectGantt } from "@/components/ProjectGantt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ export const Route = createFileRoute("/projects/$id")({
 
 function ProjectDetailPage() {
   const { id } = Route.useParams();
-  const { isLeadership, isSupervisor, profile } = useAuth();
+  const { isLeadership, isSupervisor, isCentralAdmin, profile } = useAuth();
   const people = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
   const qc = useQueryClient();
   const [childTitle, setChildTitle] = useState("");
@@ -153,7 +153,7 @@ function ProjectDetailPage() {
             </SelectTrigger>
             <SelectContent dir="rtl">
               <SelectItem value="none">بدون إسناد</SelectItem>
-              {(people.data ?? []).map((e) => (
+              {(people.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e)).map((e) => (
                 <SelectItem key={e.id} value={e.id}>
                   {e.full_name}
                 </SelectItem>

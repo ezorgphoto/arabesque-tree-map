@@ -1,11 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
-
 import { api, TASK_COLUMNS } from "@/lib/api";
 import { colleagueUnit } from "@/lib/org-unit";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { listReports } from "@/lib/reports-hub";
 import { DEPARTMENT_LABELS } from "@/lib/report-templates";
 import { FinancePanel } from "@/components/finance/FinancePanel";
@@ -18,31 +16,44 @@ export const Route = createFileRoute("/committees")({
 });
 
 function CommitteesPage() {
-  const { profile, isLeadership, canManageTasks } = useAuth();
+  const { profile, isLeadership, isCentralAdmin, canManageTasks } = useAuth();
   const myUnit = colleagueUnit(profile ?? {});
   const [picked, setPicked] = useState("");
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
+  const branches = useQuery({ queryKey: ["branches"], queryFn: api.branches.list });
   const tasks = useQuery({ queryKey: ["tasks"], queryFn: api.tasks.list });
   const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects.list });
   const reports = useQuery({ queryKey: ["reports"], queryFn: listReports });
+  const staff = (employees.data ?? []).filter((e) => inMyBranch(profile, isCentralAdmin, e));
+  const branchName = (id?: string | null) =>
+    (id && branches.data?.find((b) => b.id === id)?.name) || "بدون فرع";
 
   const committees = useMemo(() => {
-    const seen = new Map<string, { id: string; label: string }>();
-    for (const e of employees.data ?? []) {
+    const seen = new Map<string, { id: string; label: string; unit: string; branchId: string | null }>();
+    for (const e of staff) {
       const name = colleagueUnit(e);
-      if (!name || seen.has(name)) continue;
-      seen.set(name, { id: name, label: name });
+      if (!name) continue;
+      const id = isCentralAdmin ? `${e.branch_id ?? "none"}::${name}` : name;
+      if (seen.has(id)) continue;
+      seen.set(id, {
+        id,
+        unit: name,
+        branchId: e.branch_id ?? null,
+        label: isCentralAdmin ? `${name} · ${branchName(e.branch_id)}` : name,
+      });
     }
     return [...seen.values()].sort((a, b) => a.label.localeCompare(b.label, "ar"));
-  }, [employees.data]);
+  }, [staff, isCentralAdmin, branches.data]);
 
-  const visibleCommittees = committees.filter((c) => isLeadership || !myUnit || c.label === myUnit);
+  const visibleCommittees = committees.filter((c) => isLeadership || !myUnit || c.unit === myUnit);
   const current = visibleCommittees.find((c) => c.id === picked) ?? visibleCommittees[0];
-  const active = current?.label ?? "";
+  const active = current?.unit ?? "";
   const financeUnit = /مالي|لوجست/.test(active.replace(/\s/g, ""));
-  const people = (employees.data ?? []).filter((e) => {
+  const people = staff.filter((e) => {
     const unit = colleagueUnit(e);
-    return !!active && unit === active;
+    if (!active || unit !== active) return false;
+    if (isCentralAdmin && current?.branchId) return e.branch_id === current.branchId;
+    return true;
   });
   const peopleIds = new Set(people.map((e) => e.id));
   const unitTasks = (tasks.data ?? []).filter(
@@ -140,7 +151,12 @@ function CommitteesPage() {
       </section>
 
       {financeUnit && active && (
-        <FinancePanel unit={active} canEdit={canManageTasks} userId={profile?.id ?? null} />
+        <FinancePanel
+          unit={active}
+          branchId={current?.branchId ?? profile?.branch_id ?? null}
+          canEdit={canManageTasks}
+          userId={profile?.id ?? null}
+        />
       )}
     </div>
   );

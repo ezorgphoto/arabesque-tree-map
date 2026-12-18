@@ -10,6 +10,7 @@ export type ScheduleBlock = {
   created_at: string;
   /** تاريخ محدد. فارغ = يتكرر كل أسبوع في day_of_week */
   event_date?: string | null;
+  branch_id?: string | null;
 };
 
 export type AppNotification = {

@@ -14,6 +14,7 @@ export type DeptEvaluation = {
   notes: string;
   evaluator_id: string | null;
   evaluator_name: string;
+  branch_id?: string | null;
   created_at: string;
   updated_at: string;
 };

@@ -29,6 +29,7 @@ type AuthState = {
   isLeadership: boolean;
   isManager: boolean;
   isSupervisor: boolean;
+  isCentralAdmin: boolean;
   canManageTasks: boolean;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -201,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLeadership: role === "manager" || role === "deputy",
       isManager: role === "manager",
       isSupervisor: role === "supervisor",
+      isCentralAdmin: isCentralAdminName(profile?.full_name),
       canManageTasks: role === "manager" || role === "deputy" || role === "supervisor",
       refresh,
       signOut: async () => {
@@ -222,6 +224,22 @@ export function useAuth() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
+}
+
+/** حساب الإدارة العامة لكل الفروع. يُطابق الاسم في بطاقة الزميل. */
+export function isCentralAdminName(name?: string | null) {
+  const normalized = (name ?? "").replace(/[أإآ]/g, "ا").replace(/\s+/g, "");
+  return normalized.includes("البراء");
+}
+
+export function inMyBranch(
+  profile: { id?: string; branch_id?: string | null } | null | undefined,
+  central: boolean,
+  row: { id?: string; branch_id?: string | null },
+) {
+  if (central) return true;
+  if (!profile?.branch_id) return Boolean(profile?.id && row.id === profile.id);
+  return row.branch_id === profile.branch_id;
 }
 
 export const ROLE_LABEL: Record<AppRole, string> = {

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Send } from "lucide-react";
 
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { inMyBranch, useAuth } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { notifyEmployees } from "@/lib/notify";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ export const Route = createFileRoute("/messages")({
 });
 
 function MessagesPage() {
-  const { profile } = useAuth();
+  const { profile, isCentralAdmin } = useAuth();
   const qc = useQueryClient();
   const [body, setBody] = useState("");
   const [to, setTo] = useState("team");
@@ -49,9 +49,16 @@ function MessagesPage() {
         .order("created_at", { ascending: false })
         .limit(80);
       if (error) throw new Error(error.message);
-      return (data ?? []) as MessageRow[];
+      const rows = (data ?? []) as MessageRow[];
+      if (isCentralAdmin) return rows;
+      const staff = new Set(
+        ((people.data ?? []) as { id: string; branch_id?: string | null }[])
+          .filter((e) => inMyBranch(profile, false, e))
+          .map((e) => e.id),
+      );
+      return rows.filter((m) => staff.has(m.sender_id) || (m.recipient_id != null && staff.has(m.recipient_id)));
     },
-    enabled: !!profile,
+    enabled: !!profile && !!people.data,
   });
 
   const send = useMutation({
@@ -64,12 +71,15 @@ function MessagesPage() {
         sender_id: profile.id,
         recipient_id: recipientId,
         body: text,
+        branch_id: profile.branch_id ?? null,
       } as never);
       if (error) throw new Error(error.message);
       const targets =
         recipientId != null
           ? [recipientId]
-          : (people.data ?? []).filter((e) => e.id !== profile.id).map((e) => e.id);
+          : (people.data ?? [])
+              .filter((e) => e.id !== profile.id && inMyBranch(profile, isCentralAdmin, e))
+              .map((e) => e.id);
       await notifyEmployees(targets, "رسالة جديدة", text.slice(0, 140));
     },
     onSuccess: () => {
@@ -98,7 +108,7 @@ function MessagesPage() {
           <SelectContent dir="rtl">
             <SelectItem value="team">كل الفريق</SelectItem>
             {(people.data ?? [])
-              .filter((e) => e.id !== profile?.id)
+              .filter((e) => e.id !== profile?.id && inMyBranch(profile, isCentralAdmin, e))
               .map((e) => (
                 <SelectItem key={e.id} value={e.id}>
                   {e.full_name}

@@ -6,7 +6,7 @@ import { ClipboardList, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { api, STATUSES, TASK_COLUMNS, type Employee } from "@/lib/api";
 import { colleagueUnit } from "@/lib/org-unit";
 import { RecruitmentReport } from "@/components/RecruitmentReport";
-import { ROLE_LABEL, useAuth } from "@/lib/auth";
+import { inMyBranch, ROLE_LABEL, useAuth } from "@/lib/auth";
 import { listReports, formatDate } from "@/lib/reports-hub";
 import { DEPARTMENT_LABELS } from "@/lib/report-templates";
 import { getMbti, isMbtiCode, MBTI_TYPES, mbtiLabel } from "@/lib/mbti";
@@ -82,7 +82,7 @@ const PROFILE_FIELDS: (keyof Employee)[] = [
 ];
 
 function EmployeesPage() {
-  const { isLeadership, isManager } = useAuth();
+  const { isLeadership, isCentralAdmin, profile: me } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Partial<Employee>>(empty);
@@ -114,7 +114,8 @@ function EmployeesPage() {
   const save = useMutation({
     mutationFn: async (payload: Partial<Employee>) => {
       const { id, created_at, ...rest } = payload;
-      return id ? api.employees.update(id, rest) : api.employees.create(rest);
+      const scoped = isCentralAdmin ? rest : { ...rest, branch_id: me?.branch_id ?? rest.branch_id };
+      return id ? api.employees.update(id, scoped) : api.employees.create(scoped);
     },
     onSuccess: () => {
       invalidate();
@@ -185,8 +186,10 @@ function EmployeesPage() {
     return "اختر مستوى لعرض تعريفه.";
   };
 
-  const rows = (employees.data ?? []).filter((e) =>
-    [e.full_name, e.job_title, e.department, e.email, e.org_unit].join(" ").includes(term.trim()),
+  const rows = (employees.data ?? []).filter(
+    (e) =>
+      inMyBranch(me, isCentralAdmin, e) &&
+      [e.full_name, e.job_title, e.department, e.email, e.org_unit].join(" ").includes(term.trim()),
   );
 
   return (
@@ -307,7 +310,7 @@ function EmployeesPage() {
                     >
                       <Pencil className="size-4" />
                     </Button>
-                    {isManager && (
+                    {isLeadership && (
                       <Button
                         size="icon"
                         variant="ghost"
@@ -452,7 +455,7 @@ function EmployeesPage() {
                   <SelectItem value="member">عضو</SelectItem>
                   <SelectItem value="supervisor">مشرف قسم / لجنة</SelectItem>
                   <SelectItem value="deputy">نائب المسؤول</SelectItem>
-                  {isManager && <SelectItem value="manager">مسؤول العمل</SelectItem>}
+                  {isCentralAdmin && <SelectItem value="manager">مسؤول العمل</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
@@ -466,8 +469,8 @@ function EmployeesPage() {
                   <SelectValue placeholder="اختر الفرع" />
                 </SelectTrigger>
                 <SelectContent dir="rtl">
-                  <SelectItem value="none">بدون فرع</SelectItem>
-                  {(branches.data ?? []).map((b) => (
+                  {isCentralAdmin && <SelectItem value="none">بدون فرع</SelectItem>}
+                  {(branches.data ?? []).filter((b) => isCentralAdmin || b.id === me?.branch_id).map((b) => (
                     <SelectItem key={b.id} value={b.id}>
                       {b.name}
                     </SelectItem>

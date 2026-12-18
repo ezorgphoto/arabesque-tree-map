@@ -46,7 +46,7 @@ const empty: Partial<Branch> = {
 };
 
 function MapPage() {
-  const { isLeadership } = useAuth();
+  const { isLeadership, isCentralAdmin, profile } = useAuth();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<Partial<Branch>>(empty);
@@ -79,7 +79,7 @@ function MapPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const list = branches.data ?? [];
+  const list = (branches.data ?? []).filter((b) => isCentralAdmin || b.id === profile?.branch_id);
   const staffCount = (id: string) =>
     (employees.data ?? []).filter((e) => e.branch_id === id).length;
 
@@ -94,14 +94,16 @@ function MapPage() {
             انقر على أي مكان في الخريطة لإضافة فرع جديد، أو اختر دبوساً لعرض بياناته.
           </p>
         </div>
-        <Button
-          onClick={() => {
-            setForm(empty);
-            setOpen(true);
-          }}
-        >
-          <Plus className="size-4" /> إضافة فرع
-        </Button>
+        {isCentralAdmin && (
+          <Button
+            onClick={() => {
+              setForm(empty);
+              setOpen(true);
+            }}
+          >
+            <Plus className="size-4" /> إضافة فرع
+          </Button>
+        )}
       </header>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -119,6 +121,7 @@ function MapPage() {
                 selectedId={selected?.id ?? null}
                 onSelect={(b) => setSelected(b)}
                 onPick={(lat, lng) => {
+                  if (!isCentralAdmin) return;
                   setForm({ ...empty, lat, lng });
                   setOpen(true);
                 }}
@@ -137,6 +140,7 @@ function MapPage() {
                     <MapPin className="size-3" /> {selected.city}
                   </p>
                 </div>
+                {isCentralAdmin && (
                 <div className="flex gap-1">
                   <Button
                     size="icon"
@@ -158,6 +162,7 @@ function MapPage() {
                     <Trash2 className="size-4 text-destructive" />
                   </Button>
                 </div>
+                )}
               </div>
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div className="rounded-xl bg-muted p-3">

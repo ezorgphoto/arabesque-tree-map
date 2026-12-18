@@ -28,7 +28,7 @@ export const Route = createFileRoute("/permissions")({
 });
 
 function PermissionsPage() {
-  const { isManager } = useAuth();
+  const { isCentralAdmin } = useAuth();
   const qc = useQueryClient();
   const employees = useQuery({ queryKey: ["employees"], queryFn: api.employees.list });
 
@@ -44,7 +44,7 @@ function PermissionsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  if (!isManager) return <Navigate to="/" />;
+  if (!isCentralAdmin) return <Navigate to="/" />;
 
   const rows = employees.data ?? [];
 
